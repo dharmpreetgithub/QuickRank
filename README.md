@@ -79,7 +79,7 @@ These came out of testing on real data, and each changed the design:
 ```bash
 pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
-make test                     # 43 tests, ~2 min (builds a small simulated world)
+make test                     # 44 tests, ~2 min (builds a small simulated world)
 export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
 make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)

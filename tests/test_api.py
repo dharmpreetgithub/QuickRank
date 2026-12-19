@@ -169,3 +169,13 @@ def test_security_headers_and_error_shape(artifacts):
         bad = c.get("/v1/search", params={"q": "x" * 500, "store_id": 0}, headers=h)
         assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_request"
         assert c.post("/v1/demo/token", json={"persona": "admin"}).status_code == 422
+
+
+def test_meta_finds_reports_in_sibling_esci_folder(artifacts):
+    import json as _json
+    esci = artifacts.parent / "esci"
+    esci.mkdir(exist_ok=True)
+    (esci / "ranking_report.json").write_text(_json.dumps({"test": {}, "data": {"queries": {"test": 1}}}))
+    with client(artifacts) as c:
+        reports = c.get("/v1/meta").json()["reports"]
+        assert "esci_ranking" in reports

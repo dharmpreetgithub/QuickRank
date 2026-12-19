@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.13", cache: pip}
       - run: |
-          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0 || pip install torch==2.16.0
           grep -v '^torch' requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt matplotlib==3.11.2
       - name: Download ESCI (Apache-2.0) via GitHub LFS media (SHA-256 verified by make esci-data)
         run: |

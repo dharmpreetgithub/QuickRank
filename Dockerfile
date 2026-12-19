@@ -13,17 +13,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 curl c
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0 \
+RUN (pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0 || pip install torch==2.16.0) \
     && grep -v '^torch' requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt
 COPY quickrank ./quickrank
 COPY scripts ./scripts
+# Hugging Face Spaces runs containers as uid 1000; create it before the download so the 1.4 GB
+# bundle is written as that user (a later `chown -R` would copy it into a second layer).
+RUN useradd --create-home --uid 1000 app && mkdir -p /data && chown app /data /app
+USER app
 ARG ARTIFACTS_URL="https://github.com/dharmpreetgithub/QuickRank/releases/download/artifacts-v2/quickrank-artifacts.tar.gz"
 # A missing release is not fatal: the entrypoint then bootstraps a small simulated world instead.
-RUN mkdir -p /data && if [ -n "$ARTIFACTS_URL" ]; then \
+RUN if [ -n "$ARTIFACTS_URL" ]; then \
       (curl -fsSL "$ARTIFACTS_URL" | tar -xz -C /data && ls -la /data) \
       || echo "artifacts not downloaded from $ARTIFACTS_URL; will bootstrap at start"; fi
-RUN useradd --create-home --uid 1000 app && chown -R app /data /app
-USER app
 EXPOSE 7860
 HEALTHCHECK --interval=15s --timeout=3s --start-period=300s --retries=3 \
   CMD curl -fsS http://127.0.0.1:${PORT:-7860}/healthz || exit 1

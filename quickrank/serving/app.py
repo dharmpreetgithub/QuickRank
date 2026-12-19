@@ -513,13 +513,22 @@ def _personas(bundle) -> dict:
 
 
 def _reports(settings: Settings) -> dict:
+    """Evaluation reports for the UI. ESCI reports live in an `esci/` folder next to the catalog
+    and simulator folders (artifacts/{quickcommerce,catalog,esci}); the catalog index itself is optional."""
     import json
+    roots = [Path(settings.artifacts_dir).parent / "esci"]
+    if settings.catalog_dir:
+        roots.insert(0, Path(settings.catalog_dir).parent / "esci")
     out = {}
-    for name, path in [("simulator_eval", Path(settings.artifacts_dir) / "eval_report.json"),
-                       ("esci_ranking", Path(settings.catalog_dir or "-") / "ranking_report.json"),
-                       ("esci_retrieval", Path(settings.catalog_dir or "-") / "retrieval_report.json")]:
-        try:
-            out[name] = json.loads(path.read_text())
-        except (OSError, ValueError):
-            pass
+    try:
+        out["simulator_eval"] = json.loads((Path(settings.artifacts_dir) / "eval_report.json").read_text())
+    except (OSError, ValueError):
+        pass
+    for name, fname in [("esci_ranking", "ranking_report.json"), ("esci_retrieval", "retrieval_report.json")]:
+        for root in roots:
+            try:
+                out[name] = json.loads((root / fname).read_text())
+                break
+            except (OSError, ValueError):
+                continue
     return out

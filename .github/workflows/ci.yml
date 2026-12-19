@@ -14,7 +14,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y redis-server
       - name: Install (CPU PyTorch)
         run: |
-          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0 || pip install torch==2.16.0
           grep -v '^torch' requirements.txt > /tmp/req.txt
           pip install -r /tmp/req.txt pytest==9.1.1 httpx==0.29.0 ruff==0.16.9
       - run: ruff check quickrank tests scripts
