@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import shutil
 import time
 from pathlib import Path
 
@@ -49,11 +48,10 @@ def run(data: Path, model_dir: Path, out: Path, nlist: int = 4096, nprobe: int =
 
     t0 = time.time()
     bm = BM25Index().fit(text)
-    bm._Wc = bm.W.tocsc()
-    joblib.dump(bm, out / "bm25.joblib")
+    joblib.dump(bm, out / "bm25.joblib")          # CSC copy is rebuilt at load time (~1 s), not shipped
     rep["bm25_seconds"] = time.time() - t0
-    shutil.copy(model_dir / "two_tower.pt", out / "two_tower.pt")
-    shutil.copy(model_dir / "retrieval_two_tower.pt", out / "retrieval_two_tower.pt")
+    for name in ("two_tower.pt", "retrieval_two_tower.pt"):     # float16 in the deployable bundle
+        TwoTowerEncoder.load(model_dir / name).save(out / name, half=True)
     enc = TwoTowerEncoder.load(out / "two_tower.pt", threads=2)                 # re-ranking feature
     ret = TwoTowerEncoder.load(out / "retrieval_two_tower.pt", threads=2)       # candidate generation
     t0 = time.time()

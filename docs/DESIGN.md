@@ -72,13 +72,17 @@ encoder trained on a different time window.
 
 The re-ranking encoder separates ~20 near-duplicate candidates per query (its hard negatives come from the
 same result list). Measured on full-corpus retrieval it found only 24% of judged Exact products in its top
-100, against 46% for BM25. A **separate retrieval encoder** is trained on 6x more queries, with large-batch
-in-batch negatives that look like the corpus at large, and selected on validation Recall@100. See
-EVALUATION.md for the measured gain.
+100, against 46% for BM25. A **separate retrieval encoder** is trained on 6x more queries (72,691 queries, 951k Exact pairs from the
+large-version train split), with large-batch in-batch negatives that look like the corpus at large. It is
+selected on validation Recall@100, which peaked after epoch 1 at 0.556 on a 314k-product pool.
+
+Measured: with the re-ranking encoder, hybrid Recall@100 equals BM25's (0.455). With the retrieval encoder
+it reaches 0.4945, +0.039 over BM25 (p < 0.001).
 
 The served candidate path is BM25 top-200 ∪ FAISS IVF (nprobe 32) top-200, merged with RRF, top 100 sent to
-the ranker. IVF over exact search: exact brute force over 1.2M vectors costs ~46 ms per query. IVF at
-nprobe 32 returns 87% of the exact top 100 in ~0.6 ms (measured).
+the ranker. Exact brute force over 1.2M vectors costs ~39 ms per query. IVF at nprobe 32 returns 90% of the
+exact top 100 in ~0.6 ms. HNSW (ef 256) was more accurate at similar latency but built 4.6x slower. See
+EVALUATION.md §2: switching is an open, measured improvement.
 
 **Why RRF.** BM25 and cosine scores are on different, query-dependent scales; ranks are not. Raw scores
 still reach the ranker as features.

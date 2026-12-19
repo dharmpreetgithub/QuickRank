@@ -1,0 +1,18 @@
+{
+  "train_queries": 72691,
+  "train_pairs": 951364,
+  "excluded_test_or_val_queries": 11152,
+  "batch": 1024,
+  "epochs_run": 2,
+  "loss_by_epoch": [
+    1.0609583904720097,
+    0.4124167685680677
+  ],
+  "val_recall@100_by_epoch": [
+    0.5559,
+    0.5412
+  ],
+  "best_epoch": 1,
+  "val_pool_size": 314027,
+  "seconds": 637.3089361190796
+}

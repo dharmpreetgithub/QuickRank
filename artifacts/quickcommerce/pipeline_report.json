@@ -91,10 +91,10 @@
     "features": 30
   },
   "training_seconds": {
-    "ltr_clicks_naive": 283.72159004211426,
-    "ltr_clicks_ipw": 155.6896255016327,
-    "ltr_clicks_ipw_no_personalization": 157.6578323841095,
-    "ltr_oracle_labels": 392.28816986083984
+    "ltr_clicks_naive": 302.0961410999298,
+    "ltr_clicks_ipw": 165.28377199172974,
+    "ltr_clicks_ipw_no_personalization": 162.3714370727539,
+    "ltr_oracle_labels": 385.55930757522583
   },
   "models": {
     "ltr_clicks_naive": {
@@ -362,5 +362,5 @@
       ]
     }
   },
-  "pipeline_seconds": 1052.9807541370392
+  "pipeline_seconds": 1088.8531892299652
 }

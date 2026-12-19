@@ -33,7 +33,7 @@ function chips(el, list, input, form) {
 
 // ---------------------------------------------------------------- dark store
 function stages(el, t) {
-  const order = ["query_understanding", "retrieval", "features", "model", "total"];
+  const order = ["query_understanding", "retrieval", "bm25", "dense", "fuse", "features", "model", "rerank", "total"];
   const names = { query_understanding: "Understand query", retrieval: "Find candidates", features: "Build features", model: "Rank", total: "Total",
                   bm25: "Keyword search", dense: "Embedding search", fuse: "Merge lists", rerank: "Rank" };
   const keys = Object.keys(t).sort((a, b) => (order.indexOf(a) + 99 * (order.indexOf(a) < 0)) - (order.indexOf(b) + 99 * (order.indexOf(b) < 0)));
@@ -149,7 +149,13 @@ function renderEvidence() {
     $("#store").innerHTML = state.meta.stores.map((s) => `<option value="${s.store_id}">${esc(s.name)}</option>`).join("");
     $("#persona").innerHTML = Object.entries(state.meta.personas).map(([k, p]) => `<option value="${k}">${esc(p.label)}${p.purchases ? ` (${p.purchases} past orders)` : ""}</option>`).join("");
     $("#demo-note").textContent = `In the demo store you can mark items sold out and watch the ranking adapt; changes reset when the service restarts.`;
-    if (!state.meta.catalog_enabled) { $("#t-catalog").title = "The catalog index is not loaded on this deployment"; }
+    if (!state.meta.catalog_enabled) {
+      $("#t-catalog").title = "The catalog index is not loaded on this deployment";
+      $("#f-cat").querySelector("button").disabled = true;
+      $("#status-cat").textContent = "This deployment runs without the 1.2M-product catalog index. Dark store search and the results tab still work.";
+    } else {
+      $("#cat-kv").innerHTML = `<dt>Products</dt><dd>${state.meta.catalog_size.toLocaleString()}</dd><dt>Candidates</dt><dd>keywords + embeddings, top 100 re-ranked</dd><dt>Ranker</dt><dd>LightGBM LambdaMART</dd>`;
+    }
     await getToken();
     searchStore();
   } catch (e) { $("#status-store").className = "status err"; $("#status-store").textContent = `The service is not responding: ${e.message}`; }

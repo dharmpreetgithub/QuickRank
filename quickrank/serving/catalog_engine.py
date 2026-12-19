@@ -99,6 +99,7 @@ class CatalogEngine:
         faiss.omp_set_num_threads(threads)
         corpus = pd.read_parquet(d / "catalog.parquet")
         bm25 = joblib.load(d / "bm25.joblib")
+        bm25._Wc = bm25.W.tocsc()          # column-major copy for corpus search, built once at load
         index = faiss.read_index(str(d / "faiss_ivf.index"))
         pvec = np.load(d / "rerank_product_vectors_f16.npy", mmap_mode="r")
         ret = TwoTowerEncoder.load(d / "retrieval_two_tower.pt", threads=threads)

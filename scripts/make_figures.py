@@ -31,8 +31,9 @@ def hbars(ax, names, means, lo, hi, colors, xlim, fmt="{:.3f}"):
     ax.barh(y, means, xerr=[np.array(means) - lo, hi - np.array(means)], color=colors, height=0.62,
             error_kw={"ecolor": TEXT2, "elinewidth": 1})
     ax.set_yticks(y, names)
-    for yi, m in zip(y, means):
-        ax.text(m + (xlim[1] - xlim[0]) * 0.012, yi, fmt.format(m), va="center", color=TEXT, fontsize=9)
+    for yi, h in zip(y, hi):      # label sits past the CI whisker, never on it
+        ax.text(h + (xlim[1] - xlim[0]) * 0.01, yi, fmt.format(means[list(y).index(yi)]), va="center", color=TEXT,
+                fontsize=9)
     ax.set_xlim(*xlim)
     ax.grid(axis="y", visible=False)
 
@@ -54,7 +55,7 @@ def esci_ranking(r: dict, out: Path):
     hi = np.array([t[o]["ndcg"]["ci_high"] for o in order])
     col = [BLUE if o == "lgbm_lambdamart_all_features" else (ORANGE if "LEAKY" in o else GRAY) for o in order]
     fig, ax = plt.subplots(figsize=(8.2, 4.4))
-    hbars(ax, [label[o] for o in order], m, lo, hi, col, (0.70, 0.88), "{:.4f}")
+    hbars(ax, [label[o] for o in order], m, lo, hi, col, (0.70, 0.89), "{:.4f}")
     ax.axvline(0.83, color=TEXT2, lw=1, ls="--")
     ax.text(0.8305, -0.75, "paper baseline 0.83", color=TEXT2, fontsize=8)
     ax.set_xlabel("NDCG, official ESCI Task 1 gains (95% bootstrap CI)")
@@ -78,9 +79,11 @@ def esci_retrieval(reps: list[tuple[str, dict]], out: Path):
         ax.plot(r[k]["latency_ms"]["p50"], r[k]["recall@100"]["mean"], mk, color=c, ms=8, mec="white", mew=1.5,
                 label={"bm25": "BM25", "hybrid_rrf_bm25_dense": "hybrid RRF (BM25 + dense)"}[k])
     ax.set_xscale("log")
+    ax.set_xticks([0.3, 0.5, 1, 2, 3, 5], ["0.3", "0.5", "1", "2", "3", "5"])
+    ax.minorticks_off()
     ax.set_xlabel("p50 latency per query (ms, log scale)")
     ax.set_ylabel("Recall@100 of judged Exact products")
-    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
     ax.set_title(f"Finding candidates in {reps[-1][1]['corpus_size']:,} products", loc="left", color=TEXT, fontsize=11)
     fig.savefig(out / "esci_retrieval.png")
     plt.close(fig)

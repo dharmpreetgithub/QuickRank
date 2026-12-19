@@ -164,8 +164,12 @@ class TwoTowerEncoder:
             log.info("  restored epoch %d (val %.4f)", best_epoch, best_val)
         return TrainReport(len(losses), n, time.time() - t0, losses, vals, best_epoch)
 
-    def save(self, path) -> None:
-        torch.save({"state": self.model.state_dict(), "dim": self.model.q_head[-1].out_features,
+    def save(self, path, half: bool = False) -> None:
+        """half=True stores weights as float16 (deployment bundle: halves the 256 MB embedding table)."""
+        state = self.model.state_dict()
+        if half:
+            state = {k: v.half() if v.is_floating_point() else v for k, v in state.items()}
+        torch.save({"state": state, "dim": self.model.q_head[-1].out_features,
                     "n_word": self.feat.n_word, "n_char": self.feat.n_char}, path)
 
     @classmethod
@@ -174,6 +178,6 @@ class TwoTowerEncoder:
         enc = cls(d["dim"], threads=threads)
         enc.feat = Featurizer(d["n_word"], d["n_char"])
         enc.model = TwoTower(enc.feat.dim, d["dim"])
-        enc.model.load_state_dict(d["state"])
+        enc.model.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in d["state"].items()})
         enc.model.eval()
         return enc
