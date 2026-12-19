@@ -1,4 +1,7 @@
-"""Static figures for the README, generated from the JSON reports (never hand-entered numbers)."""
+"""README figures, generated only from the JSON reports (no hand-entered numbers).
+
+  python scripts/make_figures.py --art artifacts --out docs/figures
+"""
 from __future__ import annotations
 
 import argparse
@@ -11,99 +14,90 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
-GRAY, TEXT, TEXT2, GRID = "#b4b4b4", "#191919", "#666666", "#ececec"
-
+BLUE, AQUA, ORANGE = "#257de0", "#00a383", "#e06d10"
+GRAY, LIGHT, TEXT, TEXT2, GRID = "#a9a9a9", "#d6d6d6", "#191919", "#666666", "#ececec"
 plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": TEXT2, "xtick.color": TEXT2,
-                     "ytick.color": TEXT2, "axes.spines.top": False, "axes.spines.right": False,
-                     "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True,
-                     "figure.dpi": 150, "savefig.bbox": "tight"})
+                     "ytick.color": TEXT2, "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True,
+                     "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True, "figure.dpi": 150,
+                     "savefig.bbox": "tight"})
 
 
-def ndcg_bars(ev: dict, out: Path):
-    names = list(ev["systems"])
-    means = [ev["systems"][n]["ndcg"]["mean"] for n in names]
-    lo = [m - ev["systems"][n]["ndcg"]["ci95"][0] for n, m in zip(names, means)]
-    hi = [ev["systems"][n]["ndcg"]["ci95"][1] - m for n, m in zip(names, means)]
-    colors = [BLUE if n == "quickrank" else (GRAY if n != "ltr_oracle_labels" else "#d6d6d6") for n in names]
-    fig, ax = plt.subplots(figsize=(8, 4.6))
+def load(p: Path):
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def hbars(ax, names, means, lo, hi, colors, xlim, fmt="{:.3f}"):
     y = np.arange(len(names))[::-1]
-    ax.barh(y, means, xerr=[lo, hi], color=colors, height=0.62, error_kw={"ecolor": TEXT2, "elinewidth": 1})
+    ax.barh(y, means, xerr=[np.array(means) - lo, hi - np.array(means)], color=colors, height=0.62,
+            error_kw={"ecolor": TEXT2, "elinewidth": 1})
     ax.set_yticks(y, names)
     for yi, m in zip(y, means):
-        ax.text(m + 0.012, yi, f"{m:.3f}", va="center", color=TEXT, fontsize=9)
-    ax.set_xlim(0, 1)
-    ax.set_xlabel("NDCG@10 on held-out days (95% bootstrap CI)")
-    ax.set_title(f"Ranking quality vs baselines (simulator ground truth, {ev['n_sessions']:,} test searches)",
-                 loc="left", color=TEXT, fontsize=11)
+        ax.text(m + (xlim[1] - xlim[0]) * 0.012, yi, fmt.format(m), va="center", color=TEXT, fontsize=9)
+    ax.set_xlim(*xlim)
     ax.grid(axis="y", visible=False)
-    fig.savefig(out)
-    plt.close(fig)
 
 
-def by_form(ev: dict, out: Path):
-    forms = list(ev["by_query_form"])
-    series = [("v0_production", GRAY), ("v1_hybrid_instock", AQUA), ("quickrank", BLUE)]
-    fig, ax = plt.subplots(figsize=(9, 4))
-    x = np.arange(len(forms))
-    w = 0.26
-    for i, (s, c) in enumerate(series):
-        ax.bar(x + (i - 1) * (w + 0.02), [ev["by_query_form"][f][s] for f in forms], width=w, color=c, label=s)
-    ax.set_xticks(x, [f"{f}\n(n={ev['by_query_form'][f]['n']})" for f in forms], fontsize=8)
-    ax.set_ylabel("NDCG@10")
-    ax.set_ylim(0, 1)
-    ax.legend(frameon=False, ncol=3, loc="upper left", fontsize=9)
-    ax.set_title("NDCG@10 by how the query was typed", loc="left", color=TEXT, fontsize=11)
-    ax.grid(axis="x", visible=False)
-    fig.savefig(out)
-    plt.close(fig)
-
-
-def propensity(pr: dict, out: Path):
-    raw = np.array(pr["propensity"]["relative_ctr_by_position"])
-    k = np.arange(1, len(raw) + 1)
-    fig, ax = plt.subplots(figsize=(5.5, 3.6))
-    ax.plot(k, k ** -1.0, color=GRAY, lw=2, label="simulator truth  k^-1.0")
-    ax.plot(k, k ** -pr["propensity"]["eta_hat"], color=BLUE, lw=2,
-            label=f"fitted  k^-{pr['propensity']['eta_hat']:.3f}")
-    ax.plot(k, raw, "o", color=BLUE, ms=6, mec="white", mew=1.5, label="relative CTR, randomised slice")
-    ax.set_xlabel("position")
-    ax.set_ylabel("examination propensity (rel. to pos 1)")
-    ax.legend(frameon=False, fontsize=8)
-    ax.set_title(f"Position bias from {pr['propensity']['n_randomised_sessions']:,} randomised searches",
+def esci_ranking(r: dict, out: Path):
+    order = ["random", "two_tower_cosine", "bm25_title", "bm25_all_fields", "rrf_bm25_two_tower",
+             "lgbm_all_features_in_sample_dense_LEAKY", "lgbm_without_dense", "own_lambdamart_same_features",
+             "lgbm_lambdamart_all_features"]
+    label = {"random": "random order", "two_tower_cosine": "two-tower cosine only", "bm25_title": "BM25 (title)",
+             "bm25_all_fields": "BM25 (all fields)", "rrf_bm25_two_tower": "RRF: BM25 + two-tower",
+             "lgbm_all_features_in_sample_dense_LEAKY": "LightGBM, leaky dense features",
+             "lgbm_without_dense": "LightGBM, no dense features",
+             "own_lambdamart_same_features": "from-scratch LambdaMART (same features)",
+             "lgbm_lambdamart_all_features": "LightGBM LambdaMART, cross-fitted (QuickRank)"}
+    t = r["test"]
+    order = [o for o in order if o in t]
+    m = [t[o]["ndcg"]["mean"] for o in order]
+    lo = np.array([t[o]["ndcg"]["ci_low"] for o in order])
+    hi = np.array([t[o]["ndcg"]["ci_high"] for o in order])
+    col = [BLUE if o == "lgbm_lambdamart_all_features" else (ORANGE if "LEAKY" in o else GRAY) for o in order]
+    fig, ax = plt.subplots(figsize=(8.2, 4.4))
+    hbars(ax, [label[o] for o in order], m, lo, hi, col, (0.70, 0.88), "{:.4f}")
+    ax.axvline(0.83, color=TEXT2, lw=1, ls="--")
+    ax.text(0.8305, -0.75, "paper baseline 0.83", color=TEXT2, fontsize=8)
+    ax.set_xlabel("NDCG, official ESCI Task 1 gains (95% bootstrap CI)")
+    ax.set_title(f"Re-ranking real Amazon results: {r['data']['queries']['test']:,} test queries, human labels",
                  loc="left", color=TEXT, fontsize=11)
-    fig.savefig(out)
+    fig.savefig(out / "esci_ranking.png")
     plt.close(fig)
 
 
-def ann(bm: dict, out: Path):
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
-    for ax, (label, rows) in zip(axes, bm["ann"].items()):
-        probes = [k for k in rows if k.startswith("nprobe_")]
-        lat = [rows[k]["p50_ms"] for k in probes]
-        rec = [rows[k]["recall_at_100"] for k in probes]
-        ax.plot(lat, rec, "-o", color=BLUE, lw=2, ms=6, mec="white", mew=1.5)
-        for k, x_, y_ in zip(probes, lat, rec):
-            ax.annotate(k.replace("nprobe_", "nprobe="), (x_, y_), textcoords="offset points", xytext=(4, -12),
-                        fontsize=8, color=TEXT2)
-        ax.axvline(rows["exact"]["p50_ms"], color=GRAY, lw=1.5, ls="--")
-        ax.text(rows["exact"]["p50_ms"], 0.05, " exact", color=TEXT2, fontsize=8)
-        ax.set_title(f"{label} ({rows['n_vectors']:,} vectors)", loc="left", color=TEXT, fontsize=10)
-        ax.set_xlabel("p50 latency per query (ms)")
-        ax.set_ylim(0, 1.02)
-    axes[0].set_ylabel("recall@100 vs exact")
-    fig.savefig(out)
+def esci_retrieval(reps: list[tuple[str, dict]], out: Path):
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    styles = {"bm25": (GRAY, "s"), "hybrid_rrf_bm25_dense": (BLUE, "D")}
+    for tag, r in reps:
+        s = r["systems"]
+        ivf = [k for k in s if k.startswith("dense_ivf")]
+        ax.plot([s[k]["latency_ms"]["p50"] for k in ivf], [s[k]["recall@100"]["mean"] for k in ivf], "-o",
+                color=AQUA if "retrieval" in tag else LIGHT, lw=2, ms=6, mec="white", mew=1.5,
+                label=f"dense IVF, {tag} (nprobe 8/32/128)")
+    r = reps[-1][1]["systems"]
+    for k, (c, mk) in styles.items():
+        ax.plot(r[k]["latency_ms"]["p50"], r[k]["recall@100"]["mean"], mk, color=c, ms=8, mec="white", mew=1.5,
+                label={"bm25": "BM25", "hybrid_rrf_bm25_dense": "hybrid RRF (BM25 + dense)"}[k])
+    ax.set_xscale("log")
+    ax.set_xlabel("p50 latency per query (ms, log scale)")
+    ax.set_ylabel("Recall@100 of judged Exact products")
+    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    ax.set_title(f"Finding candidates in {reps[-1][1]['corpus_size']:,} products", loc="left", color=TEXT, fontsize=11)
+    fig.savefig(out / "esci_retrieval.png")
     plt.close(fig)
 
 
-def importance(pr: dict, out: Path):
-    imp = pr["models"]["ltr_clicks_ipw"]["feature_importance_gain"][:12][::-1]
-    fig, ax = plt.subplots(figsize=(6, 4))
-    ax.barh([n for n, _ in imp], [v for _, v in imp], color=BLUE, height=0.6)
-    ax.set_xlabel("share of total split gain")
-    ax.set_title("IPW LambdaMART: top features", loc="left", color=TEXT, fontsize=11)
-    ax.grid(axis="y", visible=False)
-    fig.savefig(out)
+def sim(ev: dict, out: Path):
+    names = list(ev["systems"])
+    m = [ev["systems"][n]["ndcg"]["mean"] for n in names]
+    lo = np.array([ev["systems"][n]["ndcg"]["ci95"][0] for n in names])
+    hi = np.array([ev["systems"][n]["ndcg"]["ci95"][1] for n in names])
+    col = [BLUE if n == "quickrank" else (LIGHT if n == "ltr_oracle_labels" else GRAY) for n in names]
+    fig, ax = plt.subplots(figsize=(8, 4.4))
+    hbars(ax, names, m, lo, hi, col, (0, 1))
+    ax.set_xlabel("NDCG@10 vs simulator ground truth (95% bootstrap CI)")
+    ax.set_title(f"Stock, position bias, personalisation: simulated shoppers, {ev['n_sessions']:,} test searches",
+                 loc="left", color=TEXT, fontsize=11)
+    fig.savefig(out / "sim_ranking.png")
     plt.close(fig)
 
 
@@ -114,16 +108,15 @@ def main():
     a = ap.parse_args()
     art, out = Path(a.art), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    ev = json.loads((art / "eval_report.json").read_text())
-    pr = json.loads((art / "pipeline_report.json").read_text())
-    ndcg_bars(ev, out / "ndcg_vs_baselines.png")
-    by_form(ev, out / "ndcg_by_query_form.png")
-    propensity(pr, out / "position_bias.png")
-    importance(pr, out / "feature_importance.png")
-    bp = art / "benchmark.json"
-    if bp.exists():
-        ann(json.loads(bp.read_text()), out / "ann_recall_latency.png")
-    print("figures in", out)
+    if (r := load(art / "esci" / "ranking_report.json")):
+        esci_ranking(r, out)
+    reps = [(t, x) for t, p in [("re-ranking encoder", "retrieval_report_rerank_encoder.json"),
+                                ("retrieval encoder", "retrieval_report.json")] if (x := load(art / "esci" / p))]
+    if reps:
+        esci_retrieval(reps, out)
+    if (ev := load(art / "quickcommerce" / "eval_report.json")):
+        sim(ev, out)
+    print("figures in", out, sorted(p.name for p in out.glob("*.png")))
 
 
 if __name__ == "__main__":

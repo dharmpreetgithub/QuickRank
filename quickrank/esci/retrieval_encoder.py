@@ -30,17 +30,20 @@ log = logging.getLogger("quickrank.esci.retrieval_encoder")
 
 def run(raw: Path, data: Path, out: Path, epochs: int = 3, batch: int = 1024, max_pairs: int | None = None) -> dict:
     t0 = time.time()
-    ex = pd.read_parquet(raw / "shopping_queries_dataset_examples.parquet")
-    us = ex[ex.product_locale == "us"]
+    us = pd.read_parquet(raw / "shopping_queries_dataset_examples.parquet",
+                         columns=["query_id", "query", "product_id", "product_locale", "esci_label", "large_version",
+                                  "split"], filters=[("product_locale", "==", "us"), ("large_version", "==", 1),
+                                                     ("split", "==", "train"), ("esci_label", "==", "E")])
     task1 = pd.read_parquet(data / "task1.parquet", columns=["query_id", "query", "product_id", "grade", "subset"])
     banned_text = set(task1[task1.subset.isin(["test", "val"])]["query"].str.lower())
     banned_ids = set(task1[task1.subset.isin(["test", "val"])].query_id)
-    tr = us[(us.large_version == 1) & (us.split == "train") & (us.esci_label == "E")]
-    tr = tr[~tr.query_id.isin(banned_ids) & ~tr["query"].str.lower().isin(banned_text)]
+    tr = us[~us.query_id.isin(banned_ids) & ~us["query"].str.lower().isin(banned_text)].reset_index(drop=True)
+    del us
     if max_pairs:
         tr = tr.sample(max_pairs, random_state=0)
     corpus = pd.read_parquet(data / "corpus.parquet")
     text = dict(zip(corpus.product_id, corpus.product_title + " " + corpus.product_brand + " " + corpus.product_color))
+    del corpus["product_title"], corpus["product_brand"], corpus["product_color"]
     tr = tr[tr.product_id.isin(text)]
 
     # validation: val queries' judged Exact products hidden in a 300k-product pool
@@ -62,10 +65,12 @@ def run(raw: Path, data: Path, out: Path, epochs: int = 3, batch: int = 1024, ma
 
     enc = TwoTowerEncoder(dim=128, seed=0, threads=2)
     perm = rng.permutation(len(tr))
-    rep_ = enc.fit(tr["query"].values[perm].tolist(), [text[p] for p in tr.product_id.values[perm]],
-                   [None] * len(tr), epochs=epochs, batch=batch, val_fn=val_fn, patience=1)
+    q_tr, p_tr = tr["query"].values[perm].tolist(), [text[p] for p in tr.product_id.values[perm]]
+    n_q, n_pairs = int(tr.query_id.nunique()), int(len(tr))
+    del tr, text
+    rep_ = enc.fit(q_tr, p_tr, [None] * n_pairs, epochs=epochs, batch=batch, val_fn=val_fn, patience=1)
     enc.save(out / "retrieval_two_tower.pt")
-    rep = {"train_queries": int(tr.query_id.nunique()), "train_pairs": int(len(tr)),
+    rep = {"train_queries": n_q, "train_pairs": n_pairs,
            "excluded_test_or_val_queries": len(banned_ids), "batch": batch, "epochs_run": rep_.epochs,
            "loss_by_epoch": rep_.loss_by_epoch, "val_recall@100_by_epoch": rep_.val_metric_by_epoch,
            "best_epoch": rep_.best_epoch, "val_pool_size": int(len(pool_ids)), "seconds": time.time() - t0}

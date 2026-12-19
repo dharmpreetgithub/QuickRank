@@ -110,10 +110,12 @@ class TwoTowerEncoder:
     def fit(self, queries: list[str], pos_texts: list[str], hard_neg_texts: list[str | None], epochs: int = 4,
             batch: int = 512, lr: float = 3e-3, emb_lr: float = 3e-2, val_fn=None, patience: int = 1) -> TrainReport:
         rng = np.random.default_rng(self.seed)
-        Xq = self.feat.transform(queries)
-        Xp = self.feat.transform(pos_texts)
+        # Featurise per batch, not up front: at 970k pairs the precomputed sparse matrices alone
+        # exceeded the 7 GB memory limit. HashingVectorizer is stateless, so this is equivalent.
+        queries = np.asarray(queries, dtype=object)
+        pos_texts = np.asarray(pos_texts, dtype=object)
+        hard_neg_texts = np.asarray(hard_neg_texts, dtype=object)
         has_neg = np.array([t is not None for t in hard_neg_texts])
-        Xn = self.feat.transform([t if t is not None else "" for t in hard_neg_texts])
         dense = [p for n, p in self.model.named_parameters() if not n.startswith("emb.")]
         opt_dense = torch.optim.Adam(dense, lr=lr)
         opt_sparse = torch.optim.SparseAdam(list(self.model.emb.parameters()), lr=emb_lr)
@@ -128,15 +130,16 @@ class TwoTowerEncoder:
             tot = 0.0
             for s in range(steps_per_epoch):
                 ix = perm[s * batch:(s + 1) * batch]
-                q = self.model.query(csr_to_bag(Xq[ix]))
-                p = self.model.product(csr_to_bag(Xp[ix]))
+                q = self.model.query(csr_to_bag(self.feat.transform(queries[ix].tolist())))
+                p = self.model.product(csr_to_bag(self.feat.transform(pos_texts[ix].tolist())))
                 hn_ix = ix[has_neg[ix]]
                 cands = p
                 if len(hn_ix):
-                    cands = torch.cat([p, self.model.product(csr_to_bag(Xn[hn_ix]))])
+                    neg = self.model.product(csr_to_bag(self.feat.transform(hard_neg_texts[hn_ix].tolist())))
+                    cands = torch.cat([p, neg])
                 logits = q @ cands.T / self.model.log_temp.exp().clamp(min=0.01)
                 # mask in-batch "negatives" that are the same query text (duplicates are false negatives)
-                qtext = np.asarray(queries, dtype=object)[ix]
+                qtext = queries[ix]
                 dup = torch.from_numpy((qtext[:, None] == qtext[None, :]) & ~np.eye(len(ix), dtype=bool))
                 logits[:, : len(ix)] = logits[:, : len(ix)].masked_fill(dup, -1e4)
                 loss = F.cross_entropy(logits, torch.arange(len(ix)))

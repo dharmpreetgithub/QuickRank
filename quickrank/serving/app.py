@@ -26,6 +26,7 @@ import jwt
 import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -44,6 +45,14 @@ from quickrank.storage import db
 
 log = logging.getLogger("quickrank.api")
 STATIC = Path(__file__).with_name("static")
+# frame-ancestors allows Hugging Face to embed the Space page; scripts only from our origin (no inline JS)
+CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; "
+       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+       "font-src https://fonts.gstatic.com; img-src 'self' data: https://fastapi.tiangolo.com; connect-src 'self'; "
+       "frame-ancestors 'self' https://huggingface.co https://*.hf.space; base-uri 'none'; form-action 'self'")
+SECURITY_HEADERS = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"),
+                    (b"content-security-policy", CSP.encode()), (b"permissions-policy", b"camera=(), microphone=()")]
+DOCS_HEADERS = [h for h in SECURITY_HEADERS if h[0] != b"content-security-policy"]
 DEMO_STORE = 0
 
 
@@ -162,6 +171,7 @@ class RequestContext:
         scope.setdefault("state", {})["rid"] = rid
         t0 = time.perf_counter()
         status = {"code": 500}
+        docs_page = scope["path"] in ("/docs", "/redoc", "/docs/oauth2-redirect")   # Swagger UI needs inline JS
 
         async def _send(msg):
             if msg["type"] == "http.response.start":
@@ -169,7 +179,8 @@ class RequestContext:
                 ms = (time.perf_counter() - t0) * 1e3
                 msg.setdefault("headers", [])
                 msg["headers"] = list(msg["headers"]) + [(b"x-request-id", rid.encode()),
-                                                         (b"server-timing", f"app;dur={ms:.2f}".encode())]
+                                                         (b"server-timing", f"app;dur={ms:.2f}".encode()),
+                                                         *(DOCS_HEADERS if docs_page else SECURITY_HEADERS)]
             await send(msg)
 
         try:
@@ -226,6 +237,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         st.settings = settings
         st.metrics = AppMetrics()
         st.issuer = TokenIssuer(settings.jwt_secret)
+        if os.getenv("QR_JWT_SECRET_GENERATED") == "1":
+            log.warning("QR_JWT_SECRET was not set; using a per-process random key (tokens die on restart)")
         st.bundle = await asyncio.to_thread(load_bundle, settings.artifacts_dir, settings.model)
         p = st.bundle.products
         st.product_rows = [{"product_id": int(r.product_id), "title": r.title, "brand": r.brand,
@@ -270,6 +283,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                   description="Personalised, stock-aware product search for quick commerce, plus a real-catalog "
                               "(Amazon ESCI) hybrid retrieval engine. Quick-commerce data is simulated; see README.")
     app.add_middleware(RequestContext)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_req: Request, exc: RequestValidationError):
+        msgs = [f"{'.'.join(str(x) for x in e.get('loc', [])[1:])}: {e.get('msg')}" for e in exc.errors()][:5]
+        return JSONResponse({"error": {"code": "invalid_request", "message": "; ".join(msgs)}}, 422)
 
     @app.exception_handler(HTTPException)
     async def http_error(_req: Request, exc: HTTPException):

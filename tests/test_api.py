@@ -157,3 +157,16 @@ def test_substitutes_endpoint(artifacts, creds):
         body = c.get("/v1/products/0/substitutes", params={"store_id": 0}, headers=h).json()
         assert body["substitutes"] and all(s["in_stock"] for s in body["substitutes"])
         assert c.get("/v1/products/999999/substitutes", params={"store_id": 0}, headers=h).status_code == 404
+
+
+def test_security_headers_and_error_shape(artifacts):
+    with client(artifacts) as c:
+        r = c.get("/")
+        csp = r.headers["content-security-policy"]
+        assert "script-src 'self'" in csp and "unsafe-inline" not in csp.split("script-src")[1].split(";")[0]
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert "<script>" not in r.text and c.get("/static/app.js").status_code == 200
+        h = {"authorization": "Bearer " + c.post("/v1/demo/token", json={"persona": "new"}).json()["access_token"]}
+        bad = c.get("/v1/search", params={"q": "x" * 500, "store_id": 0}, headers=h)
+        assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_request"
+        assert c.post("/v1/demo/token", json={"persona": "admin"}).status_code == 422

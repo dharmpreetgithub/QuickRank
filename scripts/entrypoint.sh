@@ -16,7 +16,8 @@ fi
 if [ -z "${QR_JWT_SECRET:-}" ]; then
   # tokens are only valid for this process's lifetime; fine for a demo, set a real secret in production
   QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
-  export QR_JWT_SECRET
+  export QR_JWT_SECRET QR_JWT_SECRET_GENERATED=1
 fi
 exec uvicorn quickrank.serving.app:create_app --factory --host 0.0.0.0 --port "${PORT:-7860}" \
-     --workers 1 --no-access-log --timeout-graceful-shutdown 10
+     --workers 1 --no-access-log --timeout-graceful-shutdown 10 \
+     --proxy-headers --forwarded-allow-ips="${QR_TRUSTED_PROXIES:-*}"

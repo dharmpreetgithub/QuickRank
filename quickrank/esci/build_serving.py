@@ -37,7 +37,7 @@ from quickrank.serving.catalog_engine import SERVING_FEATURES, CatalogEngine, se
 log = logging.getLogger("quickrank.esci.build_serving")
 
 
-def run(data: Path, model_dir: Path, out: Path, n_e2e: int = 2000, nlist: int = 4096, nprobe: int = 32) -> dict:
+def run(data: Path, model_dir: Path, out: Path, nlist: int = 4096, nprobe: int = 32) -> dict:
     t_all = time.time()
     out.mkdir(parents=True, exist_ok=True)
     corpus = pd.read_parquet(data / "corpus.parquet")
@@ -96,11 +96,20 @@ def run(data: Path, model_dir: Path, out: Path, n_e2e: int = 2000, nlist: int = 
     rep["serving_ranker"] = {"trees": booster.best_iteration, "features": SERVING_FEATURES,
                              "test": {k: dict(zip(["mean", "ci_low", "ci_high"], bootstrap_ci(v, n_boot=1000)))
                                       for k, v in m.items()}}
+    rep["build_seconds"] = time.time() - t_all
     (out / "serving_report.json").write_text(json.dumps(rep, indent=2))
+    return rep
 
-    # ---- end-to-end: retrieve from the full corpus, then re-rank
+
+def end_to_end(data: Path, out: Path, n_e2e: int = 2000) -> dict:
+    """Separate step so it runs with only the serving engine in memory (in one process with the
+    builder's copies it exceeded the 7 GB limit)."""
+    rep = json.loads((out / "serving_report.json").read_text())
     eng = CatalogEngine.load(out)
-    test = parts["test"]
+    corpus_ids = eng.corpus.product_id
+    row = pd.Series(np.arange(len(corpus_ids)), index=corpus_ids)
+    task1 = pd.read_parquet(data / "task1.parquet", columns=["query_id", "query", "product_id", "grade", "subset"])
+    test = task1[task1.subset == "test"]
     judged = {q: dict(zip(row[gr.product_id].values, gr.grade.values)) for q, gr in test.groupby("query_id")}
     qtext = test.drop_duplicates("query_id").set_index("query_id")["query"].to_dict()
     qids = sorted(judged)[:n_e2e]
@@ -132,7 +141,6 @@ def run(data: Path, model_dir: Path, out: Path, n_e2e: int = 2000, nlist: int = 
                                                                          np.array(res["retrieval_plus_lgbm_rerank"]["ndcg@10"])),
                          "latency_ms": {"p50": float(np.percentile(lat, 50)), "p95": float(np.percentile(lat, 95)),
                                         "p99": float(np.percentile(lat, 99))}}
-    rep["seconds_total"] = time.time() - t_all
     (out / "serving_report.json").write_text(json.dumps(rep, indent=2))
     return rep
 
@@ -143,9 +151,12 @@ def main():
     ap.add_argument("--models", default="artifacts/esci")
     ap.add_argument("--out", default="artifacts/catalog")
     ap.add_argument("--n-e2e", type=int, default=2000)
-    a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    rep = run(Path(a.data), Path(a.models), Path(a.out), a.n_e2e)
+    ap.add_argument("--e2e-only", action="store_true")
+    a = ap.parse_args()
+    if not a.e2e_only:
+        run(Path(a.data), Path(a.models), Path(a.out))
+    rep = end_to_end(Path(a.data), Path(a.out), a.n_e2e)
     print(json.dumps({k: v for k, v in rep.items() if k in ("serving_ranker", "end_to_end")}, indent=2)[:3000])
 
 

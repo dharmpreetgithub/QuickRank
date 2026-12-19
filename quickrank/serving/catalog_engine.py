@@ -79,8 +79,14 @@ class CatalogEngine:
         self.corpus, self.bm25, self.index, self.ranker = corpus, bm25, index, ranker
         self.retrieval_encoder, self.encoder, self.pvec = retrieval_encoder, rerank_encoder, pvec
         self.index.nprobe = nprobe
-        self.titles = corpus.product_title.str.lower().values
-        self.brands = corpus.product_brand.str.lower().values
+        self.titles = corpus.product_title.str.lower().to_numpy(dtype=object)
+        self.brands = corpus.product_brand.str.lower().to_numpy(dtype=object)
+        # plain object arrays for result rows: pandas' Arrow-backed `iloc` cost ~26 ms per query here,
+        # three times the whole retrieval + ranking pipeline (profiled)
+        self._ids = corpus.product_id.to_numpy(dtype=object)
+        self._title = corpus.product_title.to_numpy(dtype=object)
+        self._brand = corpus.product_brand.to_numpy(dtype=object)
+        self._color = corpus.product_color.to_numpy(dtype=object)
         self.meta = meta or {}
 
     @property
@@ -125,10 +131,8 @@ class CatalogEngine:
         else:
             s = np.array([])
         t["rerank"] = (time.perf_counter() - t3) * 1e3
+        results = [{"product_id": self._ids[i], "title": self._title[i], "brand": self._brand[i],
+                    "color": self._color[i], "score": float(sc), "retrieved_by": src[int(i)]} for sc, i in zip(s, ids)]
         t["total"] = (time.perf_counter() - t0) * 1e3
-        rows = self.corpus.iloc[ids]
         return {"query": q, "n_candidates": int(len(src)), "model": "lightgbm_lambdamart",
-                "timings_ms": {kk: round(v, 3) for kk, v in t.items()},
-                "results": [{"product_id": r.product_id, "title": r.product_title, "brand": r.product_brand,
-                             "color": r.product_color, "score": float(sc), "retrieved_by": src[int(i)]}
-                            for r, sc, i in zip(rows.itertuples(), s, ids)]}
+                "timings_ms": {kk: round(v, 3) for kk, v in t.items()}, "results": results}
