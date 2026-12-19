@@ -1,5 +1,7 @@
 # QuickRank
 
+[![ci](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml/badge.svg?branch=dev/v2)](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml)
+
 **Product search for 10-minute grocery delivery.** QuickRank understands how people actually type
 (`pyaaz 1kg`, `doodh`, `mlik`), finds candidates with keyword and embedding search, ranks them with
 LambdaMART for the individual shopper, and never shows what the shopper's dark store can't deliver right now.
@@ -73,6 +75,15 @@ These came out of testing on real data, and each changed the design:
    Arrow-backed pandas row access, not search, was the cost.
 5. **Honest negatives are reported.** Personalisation adds only +0.002 NDCG (sim). HNSW measured better
    than the IVF index currently served. At K = 10 the fused list is below BM25 alone.
+
+## Status
+
+| Item | State | Evidence |
+|---|---|---|
+| Tests (44) and lint | passing | GitHub Actions `ci` on `dev/v2` |
+| Docker image | builds; container boots and serves search | CI `docker` job: build, start from an empty data dir, smoke-test `/v1/search`, UI and `/metrics` |
+| Model release `artifacts-v2` | not yet published | maintainer runs the `artifacts` workflow (DEPLOYMENT.md) |
+| Live demo (Hugging Face Spaces) | not yet deployed | needs the `HF_TOKEN` repository secret; CI then deploys automatically |
 
 ## Run it
 
