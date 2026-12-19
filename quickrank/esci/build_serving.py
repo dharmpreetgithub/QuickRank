@@ -153,8 +153,9 @@ def main():
     ap.add_argument("--e2e-only", action="store_true")
     a = ap.parse_args()
     if not a.e2e_only:
-        run(Path(a.data), Path(a.models), Path(a.out))
-    rep = end_to_end(Path(a.data), Path(a.out), a.n_e2e)
+        rep = run(Path(a.data), Path(a.models), Path(a.out))
+    if a.n_e2e > 0:     # --n-e2e 0: build only (run the evaluation in a fresh process to bound memory)
+        rep = end_to_end(Path(a.data), Path(a.out), a.n_e2e)
     print(json.dumps({k: v for k, v in rep.items() if k in ("serving_ranker", "end_to_end")}, indent=2)[:3000])
 
 
