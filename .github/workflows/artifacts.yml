@@ -1,5 +1,7 @@
-# Manually triggered: rebuilds every model and index from source data and publishes them as a GitHub Release.
-# The deployed image downloads this tarball at build time (Dockerfile ARTIFACTS_URL).
+# Run manually by a repository maintainer (Actions -> artifacts -> Run workflow): rebuilds every model
+# and index from source data and publishes them as a GitHub Release. The deployed image downloads the
+# tarball at build time (Dockerfile ARTIFACTS_URL). Publishing a release is a human decision, so there
+# is deliberately no automatic trigger.
 name: artifacts
 on:
   workflow_dispatch:
@@ -9,7 +11,7 @@ permissions: {contents: write}
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,6 +34,13 @@ jobs:
           tar -C artifacts -czf quickrank-artifacts.tar.gz quickcommerce catalog esci/*.json esci/*.md
           ls -la quickrank-artifacts.tar.gz      # must stay under GitHub's 2 GiB asset limit
           ls -la quickrank-artifacts.tar.gz
+      - name: Keep the reports as a workflow artifact (for comparison with the committed ones)
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            artifacts/**/*.json
+            artifacts/**/*.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}

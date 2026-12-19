@@ -47,3 +47,33 @@ jobs:
           curl -fsS localhost:7860/metrics | grep -q http_requests_total
       - if: always()
         run: docker logs qr | tail -50 || true
+
+  # Mirrors the repository to a Hugging Face Space (Docker SDK) after tests and the container smoke test pass.
+  # Needs one repository secret, HF_TOKEN (a Hugging Face token with write access). The Space
+  # <hf-user>/quickrank is created on first run; set the variable HF_SPACE to use another name.
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [test, docker]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev/v2')
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Deploy to Hugging Face Spaces
+        env: {HF_TOKEN: "${{ secrets.HF_TOKEN }}", HF_SPACE: "${{ vars.HF_SPACE }}"}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "HF_TOKEN secret not set; skipping deployment"; exit 0; fi
+          USER=$(curl -fsS -H "Authorization: Bearer $HF_TOKEN" https://huggingface.co/api/whoami-v2 | python3 -c 'import sys,json;print(json.load(sys.stdin)["name"])')
+          SPACE=${HF_SPACE:-$USER/quickrank}
+          echo "deploying to $SPACE"
+          # create the Space if it does not exist (free CPU Basic hardware, Docker SDK, public)
+          curl -sS -X POST https://huggingface.co/api/repos/create -H "Authorization: Bearer $HF_TOKEN" \
+               -H "Content-Type: application/json" \
+               -d "{\"type\":\"space\",\"name\":\"${SPACE#*/}\",\"sdk\":\"docker\",\"private\":false}" || true
+          git config user.email "ci@users.noreply.github.com" && git config user.name "ci"
+          # one history-free commit without the PNG figures: HF rejects binary files anywhere in pushed history
+          git checkout -q --orphan space
+          cp deploy/huggingface/README.md README.md     # Space metadata header (sdk: docker, app_port)
+          git rm -r -q --cached docs/figures && rm -rf docs/figures
+          git add -A && git commit -q -m "QuickRank ${GITHUB_SHA::7} (source: github.com/${GITHUB_REPOSITORY})"
+          git push --force "https://$USER:${HF_TOKEN}@huggingface.co/spaces/${SPACE}" space:main
+          echo "### Deployed to https://huggingface.co/spaces/${SPACE}" >> $GITHUB_STEP_SUMMARY
