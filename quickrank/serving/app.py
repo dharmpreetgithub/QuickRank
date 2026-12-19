@@ -1,12 +1,12 @@
-"""QuickRank HTTP API (ASGI, Starlette).
+"""QuickRank HTTP API (FastAPI).
 
-Endpoints
-  POST /v1/auth/token                   client-credentials -> JWT
-  GET  /v1/search?q=&store_id=&limit=   personalised, stock-aware product search   [scope search:read]
-  GET  /v1/products/{id}/substitutes    in-stock alternatives at a dark store       [scope search:read]
-  POST /v1/inventory/events             stock updates from the warehouse system     [scope inventory:write]
-  GET  /healthz  /readyz  /metrics
+Two engines behind one service:
+  * quick-commerce engine: simulated dark stores with live stock, users, personalised
+    IPW-LambdaMART ranking (the product being demonstrated);
+  * catalog engine (optional): real Amazon ESCI catalog, 1.2M products, hybrid
+    BM25 + two-tower/FAISS retrieval with a LightGBM re-ranker.
 
+Interactive docs: /docs (OpenAPI). Demo UI: /.
 Run:  uvicorn quickrank.serving.app:create_app --factory --port 8000
 """
 from __future__ import annotations
@@ -18,50 +18,102 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
 
 import jwt
 import numpy as np
-from pydantic import BaseModel, Field, ValidationError
-from starlette.applications import Starlette
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from redis.asyncio import Redis
 from starlette.concurrency import run_in_threadpool
-from starlette.middleware import Middleware
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse
-from starlette.routing import Route
 
 from quickrank.artifacts import load_bundle
 from quickrank.serving.auth import TokenIssuer, verify_client
 from quickrank.serving.cache import CandidateCache
 from quickrank.serving.inventory import BatchWriter, InventoryStore, StockEvent
-from quickrank.serving.observability import Metrics, setup_logging
+from quickrank.serving.metrics import AppMetrics
+from quickrank.serving.observability import setup_logging
 from quickrank.serving.ratelimit import TokenBucket
-from quickrank.serving.resp import AsyncRedis
 from quickrank.storage import db
 
 log = logging.getLogger("quickrank.api")
+STATIC = Path(__file__).with_name("static")
+DEMO_STORE = 0
 
 
 @dataclass
 class Settings:
-    artifacts_dir: str = os.getenv("QR_ARTIFACTS", "artifacts")
-    jwt_secret: str = os.getenv("QR_JWT_SECRET", "")
-    redis_url: str | None = os.getenv("QR_REDIS_URL") or None
-    model: str = os.getenv("QR_MODEL", "ltr_clicks_ipw")
-    latency_budget_ms: float = float(os.getenv("QR_LATENCY_BUDGET_MS", "80"))
-    cache_ttl_s: int = int(os.getenv("QR_CACHE_TTL_S", "300"))
-    rate_per_s: float = float(os.getenv("QR_RATE_PER_S", "20"))
-    rate_burst: int = int(os.getenv("QR_RATE_BURST", "40"))
-    log_level: str = os.getenv("QR_LOG_LEVEL", "INFO")
+    artifacts_dir: str = field(default_factory=lambda: os.getenv("QR_ARTIFACTS", "artifacts"))
+    catalog_dir: str | None = field(default_factory=lambda: os.getenv("QR_CATALOG_ARTIFACTS") or None)
+    jwt_secret: str = field(default_factory=lambda: os.getenv("QR_JWT_SECRET", ""))
+    redis_url: str | None = field(default_factory=lambda: os.getenv("QR_REDIS_URL") or None)
+    model: str = field(default_factory=lambda: os.getenv("QR_MODEL", "ltr_clicks_ipw"))
+    latency_budget_ms: float = field(default_factory=lambda: float(os.getenv("QR_LATENCY_BUDGET_MS", "80")))
+    cache_ttl_s: int = field(default_factory=lambda: int(os.getenv("QR_CACHE_TTL_S", "300")))
+    rate_per_s: float = field(default_factory=lambda: float(os.getenv("QR_RATE_PER_S", "20")))
+    rate_burst: int = field(default_factory=lambda: int(os.getenv("QR_RATE_BURST", "40")))
+    demo_enabled: bool = field(default_factory=lambda: os.getenv("QR_DEMO", "1") == "1")
+    log_level: str = field(default_factory=lambda: os.getenv("QR_LOG_LEVEL", "INFO"))
 
 
-# ------------------------------------------------------------------ schemas
-class SearchParams(BaseModel):
-    q: str = Field(min_length=1, max_length=100)
-    store_id: int = Field(ge=0)
-    limit: int = Field(default=20, ge=1, le=50)
-    debug: bool = False
+# ------------------------------------------------------------------ schemas (also the OpenAPI contract)
+class TokenIn(BaseModel):
+    client_id: str = Field(min_length=1, max_length=64)
+    client_secret: str = Field(min_length=1, max_length=256)
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: Literal["Bearer"] = "Bearer"
+    expires_in: int
+
+
+class DemoTokenIn(BaseModel):
+    persona: Literal["regular", "vegetarian", "new"] = "regular"
+
+
+class Product(BaseModel):
+    product_id: int
+    title: str
+    brand: str
+    category: str
+    price_inr: float
+    size: str
+    veg: bool
+    in_stock: bool
+    score: float | None = None
+
+
+class Unavailable(Product):
+    substitutes: list[Product]
+
+
+class QueryInterpretation(BaseModel):
+    rewritten: str
+    corrections: dict[str, str]
+    size: dict | None
+    brands: list[str]
+    category: str | None = None
+
+
+class SearchOut(BaseModel):
+    search_id: int
+    query: str
+    store_id: int
+    ranker: str
+    results: list[Product]
+    unavailable_matches: list[Unavailable] = []
+    query_understanding: QueryInterpretation
+    cache_hit: bool
+    degraded: str | None = None
+    timings_ms: dict[str, float] | None = None
+    n_candidates: int | None = None
 
 
 class StockEventIn(BaseModel):
@@ -75,239 +127,119 @@ class StockBatchIn(BaseModel):
     events: list[StockEventIn] = Field(min_length=1, max_length=1000)
 
 
-class TokenIn(BaseModel):
-    client_id: str = Field(min_length=1, max_length=64)
-    client_secret: str = Field(min_length=1, max_length=256)
+class StockBatchOut(BaseModel):
+    applied: int
+    duplicates: int
 
 
-def error(status: int, code: str, msg: str, **headers) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, "message": msg}}, status_code=status, headers=headers or None)
+class CatalogHit(BaseModel):
+    product_id: str
+    title: str
+    brand: str
+    color: str
+    score: float
+    retrieved_by: list[str]
 
 
-# ------------------------------------------------------------------ middleware
-class RequestContext(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:16]
-        request.state.rid = rid
+class CatalogOut(BaseModel):
+    query: str
+    results: list[CatalogHit]
+    n_candidates: int
+    timings_ms: dict[str, float]
+    model: str
+
+
+# ------------------------------------------------------------------ middleware (pure ASGI: no per-request task overhead)
+class RequestContext:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        hdrs = dict(scope.get("headers") or [])
+        rid = hdrs.get(b"x-request-id", b"").decode()[:64] or uuid.uuid4().hex[:16]
+        scope.setdefault("state", {})["rid"] = rid
         t0 = time.perf_counter()
-        status = 500
+        status = {"code": 500}
+
+        async def _send(msg):
+            if msg["type"] == "http.response.start":
+                status["code"] = msg["status"]
+                ms = (time.perf_counter() - t0) * 1e3
+                msg.setdefault("headers", [])
+                msg["headers"] = list(msg["headers"]) + [(b"x-request-id", rid.encode()),
+                                                         (b"server-timing", f"app;dur={ms:.2f}".encode())]
+            await send(msg)
+
         try:
-            resp = await call_next(request)
-            status = resp.status_code
-        except Exception:
-            log.exception("unhandled error", extra={"fields": {"rid": rid, "path": request.url.path}})
-            resp = error(500, "internal", "internal error")
-        ms = (time.perf_counter() - t0) * 1e3
-        route = request.scope.get("route")
-        path = getattr(route, "path", "unmatched")
-        m: Metrics = request.app.state.metrics
-        m.inc("http_requests_total", route=path, status=status)
-        m.observe("http_request_duration_ms", ms, route=path)
-        resp.headers["x-request-id"] = rid
-        resp.headers["server-timing"] = f"app;dur={ms:.2f}"
-        if path != "/metrics":
-            log.info("request", extra={"fields": {"rid": rid, "method": request.method, "path": path,
-                                                  "status": status, "ms": round(ms, 2)}})
-        return resp
+            await self.app(scope, receive, _send)
+        finally:
+            ms = (time.perf_counter() - t0) * 1e3
+            route = scope.get("route")
+            path = getattr(route, "path", "unmatched")
+            app = scope.get("app")
+            m: AppMetrics | None = getattr(getattr(app, "state", None), "metrics", None)
+            if m is not None:
+                m.requests.labels(route=path, status=status["code"]).inc()
+                m.latency.labels(route=path).observe(ms)
+            if path not in ("/metrics", "/healthz", "/static"):
+                log.info("request", extra={"fields": {"rid": rid, "method": scope["method"], "path": path,
+                                                      "status": status["code"], "ms": round(ms, 2)}})
 
 
-def principal(request: Request, scope: str) -> dict | JSONResponse:
-    h = request.headers.get("authorization", "")
-    if not h.lower().startswith("bearer "):
-        return error(401, "unauthorized", "missing bearer token", **{"www-authenticate": "Bearer"})
-    try:
-        claims = request.app.state.issuer.verify(h[7:])
-    except jwt.InvalidTokenError as e:
-        return error(401, "unauthorized", f"invalid token: {type(e).__name__}", **{"www-authenticate": "Bearer"})
-    if scope not in claims.get("scope", "").split():
-        return error(403, "forbidden", f"scope '{scope}' required")
-    ok, wait = request.app.state.limiter.allow(claims["sub"])
-    if not ok:
-        request.app.state.metrics.inc("rate_limited_total")
-        return error(429, "rate_limited", "too many requests", **{"retry-after": str(max(1, int(np.ceil(wait))))})
-    return claims
+# ------------------------------------------------------------------ auth dependency
+bearer = HTTPBearer(auto_error=False)
 
 
-# ------------------------------------------------------------------ handlers
-async def token(request: Request):
-    try:
-        body = TokenIn.model_validate(await request.json())
-    except (ValidationError, ValueError) as e:
-        return error(422, "invalid_request", str(e)[:300])
-    st = request.app.state
-    p = await run_in_threadpool(verify_client, st.conn, body.client_id, body.client_secret)
-    if p is None:
-        return error(401, "invalid_client", "bad client credentials")
-    return JSONResponse({"access_token": st.issuer.issue(p), "token_type": "Bearer", "expires_in": st.issuer.ttl})
-
-
-def _product_json(b, pid: int, stock_qty: int, score: float | None = None) -> dict:
-    # product rows are pre-rendered once at startup (pandas row access is ~50 us; this is a dict copy)
-    d = {**b.product_rows[pid], "in_stock": bool(stock_qty > 0)}
-    if score is not None:
-        d["score"] = round(float(score), 4)
-    return d
-
-
-async def search(request: Request):
-    claims = principal(request, "search:read")
-    if isinstance(claims, JSONResponse):
-        return claims
-    st = request.app.state
-    try:
-        params = SearchParams.model_validate(dict(request.query_params))
-    except ValidationError as e:
-        return error(422, "invalid_request", str(e)[:300])
-    if params.store_id >= st.inventory.n_stores:
-        return error(404, "unknown_store", "store_id not found")
-    user = claims.get("uid")
-    eng = st.bundle.engine
-    t0 = time.perf_counter()
-    pq = eng.qu.parse(params.q)
-    key = pq.cache_key()
-    cand = await st.cache.get(key)
-    cache_hit = cand is not None
-    if cand is None:
-        cand = await run_in_threadpool(eng.retriever.retrieve, pq)
-        await st.cache.set(key, cand)
-    stock = st.inventory.in_stock(params.store_id)
-    budget = st.settings.latency_budget_ms
-    try:
-        res = await asyncio.wait_for(
-            run_in_threadpool(eng.search, params.q, user, stock, params.limit, "ltr", "demote",
-                              budget - (time.perf_counter() - t0) * 1e3, cand, pq),
-            timeout=budget * 2 / 1e3)
-    except asyncio.TimeoutError:
-        # ranking took too long: serve first-stage order rather than an error
-        st.metrics.inc("search_degraded_total", reason="timeout")
-        ids = cand.ids[stock[cand.ids]][: params.limit]
-        res = None
-    qty = st.inventory.qty[params.store_id]
-    if res is not None:
-        ids = res.ids
-        if res.degraded:
-            st.metrics.inc("search_degraded_total", reason=res.degraded)
-        for stage, ms in res.timings_ms.items():
-            st.metrics.observe("search_stage_ms", ms, stage=stage)
-    items = [_product_json(st.bundle, int(p), int(qty[p]), (res.scores[i] if res is not None else None))
-             for i, p in enumerate(ids)]
-    body = {"query": params.q, "store_id": params.store_id, "results": items,
-            "query_understanding": {"rewritten": pq.rewritten, "corrections": pq.corrections,
-                                    "size": None if pq.size is None else {"value": pq.size.value, "unit": pq.size.unit},
-                                    "brands": [st.brand_names[b] for b in pq.brand_ids]},
-            "cache_hit": cache_hit, "degraded": None if res is not None else "timeout"}
-    if res is not None:
-        body["degraded"] = res.degraded
-        oos = [int(p) for p in res.unavailable_exact if p not in set(ids.tolist())]
-        if oos:
-            body["unavailable_matches"] = [
-                {**_product_json(st.bundle, p, 0),
-                 "substitutes": [_product_json(st.bundle, int(s), int(qty[s]))
-                                 for s in eng.substitutes(p, stock, 2)]} for p in oos[:2]]
-        if params.debug:
-            body["timings_ms"] = {k: round(v, 3) for k, v in res.timings_ms.items()}
-            body["n_candidates"] = res.n_candidates
-    sid = next(st.session_seq)
-    st.search_log.offer((sid, user, params.store_id, params.q, f"online:{st.settings.model}", ids.tolist()))
-    body["search_id"] = sid
-    return JSONResponse(body)
-
-
-async def substitutes(request: Request):
-    claims = principal(request, "search:read")
-    if isinstance(claims, JSONResponse):
-        return claims
-    st = request.app.state
-    try:
-        pid = int(request.path_params["pid"])
-        store = int(request.query_params.get("store_id", "-1"))
-    except ValueError:
-        return error(422, "invalid_request", "product id and store_id must be integers")
-    if not (0 <= pid < len(st.bundle.products)) or not (0 <= store < st.inventory.n_stores):
-        return error(404, "not_found", "unknown product or store")
-    stock = st.inventory.in_stock(store)
-    qty = st.inventory.qty[store]
-    subs = st.bundle.engine.substitutes(pid, stock, 5)
-    return JSONResponse({"product": _product_json(st.bundle, pid, int(qty[pid])),
-                         "substitutes": [_product_json(st.bundle, int(s), int(qty[s])) for s in subs]})
-
-
-async def inventory_events(request: Request):
-    claims = principal(request, "inventory:write")
-    if isinstance(claims, JSONResponse):
-        return claims
-    st = request.app.state
-    try:
-        batch = StockBatchIn.model_validate(await request.json())
-    except (ValidationError, ValueError) as e:
-        return error(422, "invalid_request", str(e)[:300])
-    n_p = st.inventory.qty.shape[1]
-    bad = [i for i, e in enumerate(batch.events) if e.store_id >= st.inventory.n_stores or e.product_id >= n_p]
-    if bad:
-        return error(422, "invalid_request", f"unknown store/product at positions {bad[:10]}")
-    if st.inv_writer.queue.qsize() + len(batch.events) > st.inv_writer.queue.maxsize:
-        return error(503, "overloaded", "inventory queue full, retry later", **{"retry-after": "1"})
-    applied = duplicates = 0
-    for e in batch.events:
-        ok, delta = st.inventory.apply(StockEvent(e.store_id, e.product_id, e.quantity, e.idempotency_key))
+def require(*scopes: str):
+    """Dependency: valid JWT with at least one of `scopes`, and within the caller's rate limit."""
+    async def dep(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(bearer)) -> dict:
+        st = request.app.state
+        if cred is None:
+            raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})
+        try:
+            claims = st.issuer.verify(cred.credentials)
+        except jwt.InvalidTokenError as e:
+            raise HTTPException(401, f"invalid token: {type(e).__name__}", headers={"WWW-Authenticate": "Bearer"}) from e
+        granted = set(claims.get("scope", "").split())
+        if not granted.intersection(scopes):
+            raise HTTPException(403, f"one of scopes {list(scopes)} required")
+        ok, wait = st.limiter.allow(claims["sub"])
         if not ok:
-            duplicates += 1
-            continue
-        applied += 1
-        st.inv_writer.offer((e.idempotency_key, e.store_id, e.product_id, delta, e.quantity))
-    st.metrics.inc("inventory_events_total", applied, result="applied")
-    st.metrics.inc("inventory_events_total", duplicates, result="duplicate")
-    return JSONResponse({"applied": applied, "duplicates": duplicates}, status_code=202)
-
-
-async def healthz(_request: Request):
-    return JSONResponse({"status": "ok"})
-
-
-async def readyz(request: Request):
-    st = request.app.state
-    checks = {"model_loaded": st.bundle.engine.model is not None}
-    try:
-        st.conn.execute("SELECT 1").fetchone()
-        checks["database"] = True
-    except Exception:
-        checks["database"] = False
-    checks["redis"] = "disabled" if st.cache.redis is None else st.cache.breaker.state
-    ok = checks["model_loaded"] and checks["database"]
-    return JSONResponse({"ready": ok, "checks": checks}, status_code=200 if ok else 503)
-
-
-async def metrics(request: Request):
-    st = request.app.state
-    st.metrics.set_gauge("inventory_queue_depth", st.inv_writer.queue.qsize())
-    st.metrics.set_gauge("search_log_queue_depth", st.search_log.queue.qsize())
-    st.metrics.set_gauge("candidate_cache_l1_items", len(st.cache.l1))
-    return PlainTextResponse(st.metrics.render(), media_type="text/plain; version=0.0.4")
+            st.metrics.rate_limited.inc()
+            raise HTTPException(429, "too many requests", headers={"Retry-After": str(max(1, int(np.ceil(wait))))})
+        claims["_scopes"] = granted
+        return claims
+    return dep
 
 
 # ------------------------------------------------------------------ app factory
-def create_app(settings: Settings | None = None) -> Starlette:
+def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
-    async def lifespan(app: Starlette):
+    async def lifespan(app: FastAPI):
         setup_logging(settings.log_level)
         st = app.state
         t0 = time.perf_counter()
         st.settings = settings
-        st.metrics = Metrics()
+        st.metrics = AppMetrics()
         st.issuer = TokenIssuer(settings.jwt_secret)
         st.bundle = await asyncio.to_thread(load_bundle, settings.artifacts_dir, settings.model)
         p = st.bundle.products
-        st.bundle.product_rows = [
-            {"product_id": int(r.product_id), "title": r.title, "brand": r.brand, "category": r.category,
-             "price_inr": float(r.price), "size": r.size_text, "veg": bool(r.veg)} for r in p.itertuples()]
+        st.product_rows = [{"product_id": int(r.product_id), "title": r.title, "brand": r.brand,
+                            "category": r.category, "price_inr": float(r.price), "size": r.size_text,
+                            "veg": bool(r.veg)} for r in p.itertuples()]
         st.brand_names = dict(zip(p.brand_id.astype(int), p.brand))
         st.conn = db.connect(f"{settings.artifacts_dir}/quickrank.db")
-        qty, ver = db.read_inventory(st.conn, st.bundle.n_stores, len(st.bundle.products))
+        qty, ver = db.read_inventory(st.conn, st.bundle.n_stores, len(p))
         st.inventory = InventoryStore(qty, ver)
+        st.baseline_qty = qty.copy()
         st.limiter = TokenBucket(settings.rate_per_s, settings.rate_burst)
-        redis = AsyncRedis.from_url(settings.redis_url) if settings.redis_url else None
+        st.ip_limiter = TokenBucket(1.0, 10)
+        redis = Redis.from_url(settings.redis_url, socket_timeout=0.05, socket_connect_timeout=0.2) \
+            if settings.redis_url else None
         st.cache = CandidateCache(index_version=settings.model, redis=redis, ttl_s=settings.cache_ttl_s,
                                   metrics=st.metrics)
         st.inv_writer = BatchWriter(st.conn, db.apply_inventory_events, "inventory", metrics=st.metrics)
@@ -317,23 +249,245 @@ def create_app(settings: Settings | None = None) -> Starlette:
         st.search_log.start()
         start = (st.conn.execute("SELECT COALESCE(MAX(session_id), 0) FROM search_sessions").fetchone()[0] or 0) + 1
         st.session_seq = itertools.count(max(start, 10_000_000))
+        st.personas = _personas(st.bundle)
+        st.catalog = None
+        if settings.catalog_dir:
+            from quickrank.serving.catalog_engine import CatalogEngine
+            st.catalog = await asyncio.to_thread(CatalogEngine.load, settings.catalog_dir)
         log.info("ready", extra={"fields": {"startup_ms": round((time.perf_counter() - t0) * 1e3),
-                                            "products": len(st.bundle.products), "model": settings.model,
-                                            "redis": bool(redis)}})
+                                            "products": len(p), "model": settings.model, "redis": bool(redis),
+                                            "catalog": st.catalog.size if st.catalog else 0}})
         yield
         await st.inv_writer.drain_and_stop()
         await st.search_log.drain_and_stop()
         if redis:
-            await redis.close()
+            await redis.aclose()
         st.conn.close()
 
-    routes = [
-        Route("/v1/auth/token", token, methods=["POST"]),
-        Route("/v1/search", search, methods=["GET"]),
-        Route("/v1/products/{pid}/substitutes", substitutes, methods=["GET"]),
-        Route("/v1/inventory/events", inventory_events, methods=["POST"]),
-        Route("/healthz", healthz),
-        Route("/readyz", readyz),
-        Route("/metrics", metrics),
-    ]
-    return Starlette(routes=routes, middleware=[Middleware(RequestContext)], lifespan=lifespan)
+    app = FastAPI(title="QuickRank", version="2.0.0", lifespan=lifespan,
+                  description="Personalised, stock-aware product search for quick commerce, plus a real-catalog "
+                              "(Amazon ESCI) hybrid retrieval engine. Quick-commerce data is simulated; see README.")
+    app.add_middleware(RequestContext)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_req: Request, exc: HTTPException):
+        code = {401: "unauthorized", 403: "forbidden", 404: "not_found", 422: "invalid_request",
+                429: "rate_limited", 503: "overloaded"}.get(exc.status_code, "error")
+        return JSONResponse({"error": {"code": code, "message": exc.detail}}, exc.status_code, headers=exc.headers)
+
+    # ---------------------------------------------------------------- auth
+    @app.post("/v1/auth/token", response_model=TokenOut, tags=["auth"])
+    async def token(body: TokenIn, request: Request):
+        st = request.app.state
+        p = await run_in_threadpool(verify_client, st.conn, body.client_id, body.client_secret)
+        if p is None:
+            raise HTTPException(401, "bad client credentials")
+        return TokenOut(access_token=st.issuer.issue(p), expires_in=st.issuer.ttl)
+
+    @app.post("/v1/demo/token", response_model=TokenOut, tags=["demo"])
+    async def demo_token(body: DemoTokenIn, request: Request):
+        """Short-lived token for the public demo: read-only search plus stock changes in the demo store only."""
+        st = request.app.state
+        if not st.settings.demo_enabled:
+            raise HTTPException(404, "demo disabled")
+        ip = request.client.host if request.client else "unknown"
+        ok, wait = st.ip_limiter.allow(ip)
+        if not ok:
+            raise HTTPException(429, "too many demo tokens", headers={"Retry-After": str(max(1, int(wait)))})
+        uid = st.personas[body.persona]["user_id"]
+        tok = st.issuer.issue({"client_id": f"demo-{uuid.uuid4().hex[:10]}", "scopes": ["search:read", "inventory:demo"],
+                               "user_id": uid})
+        return TokenOut(access_token=tok, expires_in=st.issuer.ttl)
+
+    # ---------------------------------------------------------------- quick-commerce search
+    @app.get("/v1/search", response_model=SearchOut, response_model_exclude_none=True, tags=["search"])
+    async def search(request: Request, q: str = Query(min_length=1, max_length=100),
+                     store_id: int = Query(ge=0), limit: int = Query(20, ge=1, le=50), debug: bool = False,
+                     ranker: Literal["ltr", "hybrid"] = "ltr", claims: dict = Depends(require("search:read"))):
+        st = request.app.state
+        if store_id >= st.inventory.n_stores:
+            raise HTTPException(404, "store_id not found")
+        user = claims.get("uid")
+        eng = st.bundle.engine
+        t0 = time.perf_counter()
+        pq = eng.qu.parse(q)
+        key = pq.cache_key()
+        cand = await st.cache.get(key)
+        cache_hit = cand is not None
+        if cand is None:
+            cand = await run_in_threadpool(eng.retriever.retrieve, pq)
+            await st.cache.set(key, cand)
+        stock = st.inventory.in_stock(store_id)
+        budget = st.settings.latency_budget_ms
+        res = None
+        try:
+            res = await asyncio.wait_for(
+                run_in_threadpool(eng.search, q, user, stock, limit, ranker, "demote",
+                                  budget - (time.perf_counter() - t0) * 1e3, cand, pq), timeout=budget * 2 / 1e3)
+        except TimeoutError:
+            st.metrics.degraded.labels(reason="timeout").inc()
+        qty = st.inventory.qty[store_id]
+
+        def prod(pid, score=None):
+            return Product(**st.product_rows[pid], in_stock=bool(qty[pid] > 0),
+                           score=None if score is None else round(float(score), 4))
+        if res is None:
+            ids = cand.ids[stock[cand.ids]][:limit]
+            items = [prod(int(p)) for p in ids]
+            degraded = "timeout"
+        else:
+            ids = res.ids
+            items = [prod(int(p), res.scores[i]) for i, p in enumerate(ids)]
+            degraded = res.degraded
+            if degraded:
+                st.metrics.degraded.labels(reason=degraded).inc()
+            for stage, ms in res.timings_ms.items():
+                st.metrics.stage.labels(engine="quickcommerce", stage=stage).observe(ms)
+        shown = set(int(x) for x in ids)
+        unavailable = []
+        if res is not None:
+            for p in [int(x) for x in res.unavailable_exact if int(x) not in shown][:2]:
+                subs = [prod(int(s)) for s in eng.substitutes(p, stock, 2)]
+                unavailable.append(Unavailable(**prod(p).model_dump(), substitutes=subs))
+        cat = st.bundle.retrieval["categories"][pq.category_id] if pq.category_id is not None else None
+        sid = next(st.session_seq)
+        st.search_log.offer((sid, user, store_id, q, f"online:{st.settings.model}:{ranker}", [int(x) for x in ids]))
+        return SearchOut(
+            search_id=sid, query=q, store_id=store_id, ranker=ranker, results=items, unavailable_matches=unavailable,
+            query_understanding=QueryInterpretation(
+                rewritten=pq.rewritten, corrections=pq.corrections, category=cat,
+                size=None if pq.size is None else {"value": pq.size.value, "unit": pq.size.unit},
+                brands=[st.brand_names[b] for b in pq.brand_ids]),
+            cache_hit=cache_hit, degraded=degraded,
+            timings_ms={k: round(v, 3) for k, v in res.timings_ms.items()} if (debug and res) else None,
+            n_candidates=res.n_candidates if (debug and res) else None)
+
+    @app.get("/v1/products/{pid}/substitutes", tags=["search"])
+    async def substitutes(request: Request, pid: int = PathParam(ge=0), store_id: int = Query(ge=0),
+                          claims: dict = Depends(require("search:read"))):
+        st = request.app.state
+        if pid >= len(st.product_rows) or store_id >= st.inventory.n_stores:
+            raise HTTPException(404, "unknown product or store")
+        stock = st.inventory.in_stock(store_id)
+        qty = st.inventory.qty[store_id]
+        subs = st.bundle.engine.substitutes(pid, stock, 5)
+        return {"product": {**st.product_rows[pid], "in_stock": bool(qty[pid] > 0)},
+                "substitutes": [{**st.product_rows[int(s)], "in_stock": bool(qty[s] > 0)} for s in subs]}
+
+    # ---------------------------------------------------------------- inventory stream
+    @app.post("/v1/inventory/events", response_model=StockBatchOut, status_code=202, tags=["inventory"])
+    async def inventory_events(batch: StockBatchIn, request: Request,
+                               claims: dict = Depends(require("inventory:write", "inventory:demo"))):
+        st = request.app.state
+        demo_only = "inventory:write" not in claims["_scopes"]
+        n_p = st.inventory.qty.shape[1]
+        bad = [i for i, e in enumerate(batch.events) if e.store_id >= st.inventory.n_stores or e.product_id >= n_p]
+        if bad:
+            raise HTTPException(422, f"unknown store/product at positions {bad[:10]}")
+        if demo_only and any(e.store_id != DEMO_STORE for e in batch.events):
+            raise HTTPException(403, f"demo tokens may only change stock in store {DEMO_STORE}")
+        if st.inv_writer.queue.qsize() + len(batch.events) > st.inv_writer.queue.maxsize:
+            raise HTTPException(503, "inventory queue full, retry later", headers={"Retry-After": "1"})
+        applied = dup = 0
+        for e in batch.events:
+            ok, delta = st.inventory.apply(StockEvent(e.store_id, e.product_id, e.quantity, e.idempotency_key))
+            if not ok:
+                dup += 1
+                continue
+            applied += 1
+            if not demo_only:        # demo changes stay in memory; they are never persisted
+                st.inv_writer.offer((e.idempotency_key, e.store_id, e.product_id, delta, e.quantity))
+        st.metrics.inventory.labels(result="applied").inc(applied)
+        st.metrics.inventory.labels(result="duplicate").inc(dup)
+        return StockBatchOut(applied=applied, duplicates=dup)
+
+    @app.post("/v1/demo/reset", tags=["demo"])
+    async def demo_reset(request: Request, claims: dict = Depends(require("inventory:demo", "inventory:write"))):
+        st = request.app.state
+        st.inventory.qty[DEMO_STORE] = st.baseline_qty[DEMO_STORE]
+        st.inventory.version[DEMO_STORE] += 1
+        return {"store_id": DEMO_STORE, "restored": True}
+
+    # ---------------------------------------------------------------- real-catalog search (ESCI)
+    @app.get("/v1/catalog/search", response_model=CatalogOut, tags=["catalog"])
+    async def catalog_search(request: Request, q: str = Query(min_length=1, max_length=200),
+                             k: int = Query(20, ge=1, le=50), claims: dict = Depends(require("search:read"))):
+        st = request.app.state
+        if st.catalog is None:
+            raise HTTPException(404, "catalog engine not loaded on this deployment")
+        r = await run_in_threadpool(st.catalog.search, q, k)
+        for stage, ms in r["timings_ms"].items():
+            st.metrics.stage.labels(engine="catalog", stage=stage).observe(ms)
+        return CatalogOut(**r)
+
+    # ---------------------------------------------------------------- meta, ops
+    @app.get("/v1/meta", tags=["demo"])
+    async def meta(request: Request):
+        st = request.app.state
+        stores = [{"store_id": int(s), "name": n + (" (demo store, editable)" if s == DEMO_STORE else "")}
+                  for s, n in st.store_names.items()] if hasattr(st, "store_names") else []
+        return {"stores": stores or [{"store_id": i, "name": f"store {i}"} for i in range(st.inventory.n_stores)],
+                "personas": {k: {kk: vv for kk, vv in v.items() if kk != "user_id"} for k, v in st.personas.items()},
+                "demo_store": DEMO_STORE, "model": st.settings.model,
+                "catalog_enabled": st.catalog is not None,
+                "catalog_size": st.catalog.size if st.catalog else 0,
+                "reports": _reports(st.settings)}
+
+    @app.get("/healthz", tags=["ops"])
+    async def healthz():
+        return {"status": "ok"}
+
+    @app.get("/readyz", tags=["ops"])
+    async def readyz(request: Request):
+        st = request.app.state
+        checks = {"model_loaded": st.bundle.engine.model is not None, "catalog": st.catalog is not None}
+        try:
+            st.conn.execute("SELECT 1").fetchone()
+            checks["database"] = True
+        except Exception:
+            checks["database"] = False
+        checks["redis"] = "disabled" if st.cache.redis is None else st.cache.breaker.state
+        ok = checks["model_loaded"] and checks["database"]
+        return JSONResponse({"ready": ok, "checks": checks}, status_code=200 if ok else 503)
+
+    @app.get("/metrics", tags=["ops"])
+    async def metrics(request: Request):
+        st = request.app.state
+        st.metrics.queue.labels(writer="inventory").set(st.inv_writer.queue.qsize())
+        st.metrics.queue.labels(writer="search_log").set(st.search_log.queue.qsize())
+        st.metrics.l1_items.set(len(st.cache.l1))
+        return Response(st.metrics.render(), media_type="text/plain; version=0.0.4")
+
+    @app.get("/", include_in_schema=False)
+    async def index():
+        return FileResponse(STATIC / "index.html")
+
+    if STATIC.exists():
+        app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app
+
+
+def _personas(bundle) -> dict:
+    """Pick demo users deterministically from logged behaviour (never from simulator hidden truth)."""
+    s = bundle.engine.stats
+    buys = s.u_buy
+    nonveg = s.u_nonveg_buy / np.maximum(buys, 1)
+    order = np.argsort(-buys, kind="stable")
+    regular = int(next(u for u in order if nonveg[u] > 0.05))
+    veg = int(next(u for u in order if nonveg[u] == 0 and buys[u] >= 10))
+    return {"regular": {"user_id": regular, "label": "Regular shopper", "purchases": int(buys[regular])},
+            "vegetarian": {"user_id": veg, "label": "Vegetarian shopper", "purchases": int(buys[veg])},
+            "new": {"user_id": None, "label": "New user (no history)", "purchases": 0}}
+
+
+def _reports(settings: Settings) -> dict:
+    import json
+    out = {}
+    for name, path in [("simulator_eval", Path(settings.artifacts_dir) / "eval_report.json"),
+                       ("esci_ranking", Path(settings.catalog_dir or "-") / "ranking_report.json"),
+                       ("esci_retrieval", Path(settings.catalog_dir or "-") / "retrieval_report.json")]:
+        try:
+            out[name] = json.loads(path.read_text())
+        except (OSError, ValueError):
+            pass
+    return out

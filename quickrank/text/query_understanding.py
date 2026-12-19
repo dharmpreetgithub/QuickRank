@@ -40,7 +40,7 @@ class QueryUnderstanding:
         self.spell = spell
         # ---- synonym lexicon: alias phrase -> canonical type display text
         self.alias: dict[tuple[str, ...], tuple[str, str]] = {}
-        for c, entries in CATALOG_SPEC.items():
+        for entries in CATALOG_SPEC.values():
             for (tkey, disp, *_rest) in entries:
                 aliases_seen = _rest[4]
                 for a in aliases_seen:

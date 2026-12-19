@@ -16,9 +16,10 @@ import time
 from collections import OrderedDict
 
 import numpy as np
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from quickrank.retrieval.hybrid import Candidates
-from quickrank.serving.resp import AsyncRedis, RedisError
 
 _MAGIC = b"QRC1"
 
@@ -102,7 +103,7 @@ class CircuitBreaker:
 
 
 class CandidateCache:
-    def __init__(self, index_version: str, redis: AsyncRedis | None = None, ttl_s: int = 300,
+    def __init__(self, index_version: str, redis: Redis | None = None, ttl_s: int = 300,
                  l1_items: int = 20_000, metrics=None):
         self.prefix = f"qr:cand:{index_version}:"
         self.l1 = LocalTTLCache(l1_items, ttl_s)
@@ -111,29 +112,33 @@ class CandidateCache:
         self.breaker = CircuitBreaker()
         self.metrics = metrics
 
-    def _count(self, name, **labels):
+    def _hit(self, layer, result):
         if self.metrics:
-            self.metrics.inc(name, **labels)
+            self.metrics.cache.labels(layer=layer, result=result).inc()
+
+    def _err(self, layer):
+        if self.metrics:
+            self.metrics.cache_errors.labels(layer=layer).inc()
 
     async def get(self, key: str) -> Candidates | None:
         v = self.l1.get(key)
         if v is not None:
-            self._count("cache_requests_total", layer="l1", result="hit")
+            self._hit("l1", "hit")
             return v
-        self._count("cache_requests_total", layer="l1", result="miss")
+        self._hit("l1", "miss")
         if self.redis is None or not self.breaker.allow():
             return None
         try:
             raw = await self.redis.get(self.prefix + key)
             self.breaker.success()
-        except RedisError:
+        except (RedisError, OSError, TimeoutError):
             self.breaker.failure()
-            self._count("cache_errors_total", layer="l2")
+            self._err("l2")
             return None
         if raw is None:
-            self._count("cache_requests_total", layer="l2", result="miss")
+            self._hit("l2", "miss")
             return None
-        self._count("cache_requests_total", layer="l2", result="hit")
+        self._hit("l2", "hit")
         c = decode_candidates(raw)
         self.l1.set(key, c)
         return c
@@ -145,6 +150,6 @@ class CandidateCache:
         try:
             await self.redis.set(self.prefix + key, encode_candidates(c), ex=self.ttl)
             self.breaker.success()
-        except RedisError:
+        except (RedisError, OSError, TimeoutError):
             self.breaker.failure()
-            self._count("cache_errors_total", layer="l2")
+            self._err("l2")

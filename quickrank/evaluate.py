@@ -17,7 +17,6 @@ from pathlib import Path
 
 import joblib
 import numpy as np
-import pandas as pd
 
 from quickrank.artifacts import load_bundle, lsa_retriever
 from quickrank.data.simulator import intent_of

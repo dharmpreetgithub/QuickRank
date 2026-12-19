@@ -1,16 +1,49 @@
 name: ci
-on: [push, pull_request]
+on:
+  push: {branches: [main, "dev/**"]}
+  pull_request:
+concurrency: {group: "ci-${{ github.ref }}", cancel-in-progress: true}
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: "3.13"}
-      - run: sudo apt-get install -y redis-server
-      - run: pip install -r requirements-dev.txt
+        with: {python-version: "3.13", cache: pip}
+      - run: sudo apt-get update && sudo apt-get install -y redis-server
+      - name: Install (CPU PyTorch)
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+          grep -v '^torch' requirements.txt > /tmp/req.txt
+          pip install -r /tmp/req.txt pytest==9.1.1 httpx==0.29.0 ruff==0.16.9
+      - run: ruff check quickrank tests scripts
       - run: python -m pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t quickrank:ci .
+      - name: Start container (bootstraps a small simulated world on first start)
+        run: |
+          docker run -d --name qr -p 7860:7860 quickrank:ci
+          for i in $(seq 1 90); do
+            if curl -fsS localhost:7860/readyz >/dev/null 2>&1; then echo "ready after $((i*5))s"; break; fi
+            sleep 5
+          done
+          docker logs qr | tail -20
+      - name: Smoke test the running container
+        run: |
+          curl -fsS localhost:7860/readyz
+          TOKEN=$(curl -fsS -X POST localhost:7860/v1/demo/token -H 'content-type: application/json' \
+                  -d '{"persona":"regular"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+          curl -fsS "localhost:7860/v1/search?q=doodh%201%20litre&store_id=3" -H "authorization: Bearer $TOKEN" \
+            | python3 -c 'import sys,json; b=json.load(sys.stdin); assert b["query_understanding"]["rewritten"]=="milk"; assert b["results"]; print(len(b["results"]), "results")'
+          curl -fsS localhost:7860/ | grep -q QuickRank
+          curl -fsS localhost:7860/metrics | grep -q http_requests_total
+      - if: always()
+        run: docker logs qr | tail -50 || true

@@ -1,0 +1,22 @@
+# Mirrors the repository to a Hugging Face Space (Docker SDK), which then builds and serves the image.
+# Needs two repository settings (Settings -> Secrets and variables -> Actions):
+#   secret   HF_TOKEN  : a Hugging Face access token with write scope
+#   variable HF_SPACE  : "<hf-username>/<space-name>", e.g. dharmpreet/quickrank
+name: deploy-hf
+on:
+  workflow_run: {workflows: [ci], types: [completed], branches: [main]}
+  workflow_dispatch:
+jobs:
+  deploy:
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') && vars.HF_SPACE != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, lfs: false}
+      - name: Push to the Space
+        env: {HF_TOKEN: "${{ secrets.HF_TOKEN }}", HF_SPACE: "${{ vars.HF_SPACE }}"}
+        run: |
+          git config user.email "ci@users.noreply.github.com" && git config user.name "ci"
+          cp deploy/huggingface/README.md README.md    # Space metadata header (sdk: docker, app_port)
+          git add README.md && git commit -m "space metadata" -q
+          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" HEAD:main

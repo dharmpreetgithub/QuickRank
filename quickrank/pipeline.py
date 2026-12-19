@@ -79,7 +79,7 @@ def replay(world, sessions: pd.DataFrame, rank_fn, stock: StockCache, seed: int)
     rng = np.random.default_rng(seed)
     sales = np.zeros(len(world.products))
     out = []
-    for day, day_sess in sessions.groupby("day", sort=True):
+    for _day, day_sess in sessions.groupby("day", sort=True):
         day_buys = np.zeros_like(sales)
         for r in day_sess.itertuples(index=False):
             shown = np.asarray(rank_fn(r, sales), dtype=np.int64)[:MAX_SHOWN]

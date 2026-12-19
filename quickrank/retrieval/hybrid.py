@@ -30,7 +30,7 @@ class Candidates:
     dense_rank: np.ndarray     # 1-based rank in dense top-k, 0 = absent
     qvec: np.ndarray
 
-    def take(self, idx: np.ndarray) -> "Candidates":
+    def take(self, idx: np.ndarray) -> Candidates:
         return Candidates(self.ids[idx], self.rrf[idx], self.bm25[idx], self.bm25_rank[idx], self.dense[idx],
                           self.dense_rank[idx], self.qvec)
 

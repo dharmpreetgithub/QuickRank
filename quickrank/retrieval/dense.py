@@ -73,7 +73,7 @@ class DenseEncoder:
         self.W: np.ndarray | None = None
 
     # --------------------------------------------------------------- fitting
-    def fit_lsa(self, texts: list[str]) -> "DenseEncoder":
+    def fit_lsa(self, texts: list[str]) -> DenseEncoder:
         X = self.vec.fit_transform(texts)
         svd = TruncatedSVD(self.dim, random_state=self.seed)
         svd.fit(X)
@@ -130,7 +130,7 @@ class IVFIndex:
         self.nlist = nlist
         self.seed = seed
 
-    def build(self, X: np.ndarray) -> "IVFIndex":
+    def build(self, X: np.ndarray) -> IVFIndex:
         self.X = X.astype(np.float32)
         km = KMeans(self.nlist, n_init=2, random_state=self.seed).fit(self.X)
         self.centroids = _l2(km.cluster_centers_).astype(np.float32)

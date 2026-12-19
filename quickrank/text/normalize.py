@@ -58,7 +58,7 @@ class Size:
     unit: str  # canonical base unit: ml | g | pc
 
     @staticmethod
-    def of(value: float, unit: str) -> "Size":
+    def of(value: float, unit: str) -> Size:
         base, mult = _BASE[unit]
         return Size(round(float(value) * mult, 3), base)
 

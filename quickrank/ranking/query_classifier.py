@@ -37,7 +37,7 @@ class QueryTypeClassifier:
             return sp.hstack([self.char.fit_transform(texts), self.word.fit_transform(texts)]).tocsr()
         return sp.hstack([self.char.transform(texts), self.word.transform(texts)]).tocsr()
 
-    def fit(self, queries: list[str], clicked_types: list[int]) -> "QueryTypeClassifier":
+    def fit(self, queries: list[str], clicked_types: list[int]) -> QueryTypeClassifier:
         cnt = Counter(zip(queries, clicked_types))
         qs = [q for q, _ in cnt]
         ys = np.array([t for _, t in cnt])

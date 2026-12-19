@@ -90,7 +90,7 @@ class BatchWriter:
                     break
                 try:
                     items.append(await asyncio.wait_for(self.queue.get(), timeout))
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     break
             await self._flush(items)
 
@@ -100,7 +100,7 @@ class BatchWriter:
                 await asyncio.to_thread(self.flush_fn, self.conn, items)
                 self.persisted += len(items)
                 if self.metrics:
-                    self.metrics.inc("writer_items_persisted_total", len(items), writer=self.name)
+                    self.metrics.persisted.labels(writer=self.name).inc(len(items))
                 return
             except sqlite3.Error as e:
                 log.warning("batch flush failed", extra={"fields": {"writer": self.name, "attempt": attempt,
@@ -108,7 +108,7 @@ class BatchWriter:
                 await asyncio.sleep(0.05 * 2 ** attempt)
         log.error("dropping batch after retries", extra={"fields": {"writer": self.name, "n": len(items)}})
         if self.metrics:
-            self.metrics.inc("writer_items_dropped_total", len(items), writer=self.name)
+            self.metrics.dropped.labels(writer=self.name).inc(len(items))
 
     async def drain_and_stop(self, timeout: float = 5.0):
         """Graceful shutdown: flush whatever is queued, then cancel."""

@@ -22,8 +22,13 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from quickrank.data.catalog_spec import (BRAND_SUFFIXES, BRAND_SYLLABLES, CATALOG_SPEC, CATEGORY_DISPLAY,
-                                         CATEGORY_QUERIES)
+from quickrank.data.catalog_spec import (
+    BRAND_SUFFIXES,
+    BRAND_SYLLABLES,
+    CATALOG_SPEC,
+    CATEGORY_DISPLAY,
+    CATEGORY_QUERIES,
+)
 from quickrank.text.normalize import Size
 
 ETA = 1.0                      # position-bias severity
@@ -143,7 +148,7 @@ def build_world(seed: int = 7, n_stores: int = 24, n_users: int = 4000) -> World
         cat_brands[c] = ids
     # Zipfian brand popularity within a category
     brand_pop = np.zeros(len(brands))
-    for c, ids in cat_brands.items():
+    for ids in cat_brands.values():
         w = 1.0 / np.arange(1, len(ids) + 1) ** 0.9
         brand_pop[ids] = w / w.max()
     brand_premium = rng.lognormal(0.0, 0.18, len(brands))

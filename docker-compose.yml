@@ -1,27 +1,18 @@
-# docker compose up --build
-#   1. `train` simulates the world and trains all models into the shared volume (one-off).
-#   2. `api` serves search once training has finished; `redis` is the L2 candidate cache.
+# Local production-like stack:   QR_JWT_SECRET=$(openssl rand -base64 48) docker compose up --build
+# Artifacts are read from ./artifacts (quickcommerce/ and catalog/, built by `make artifacts`). If quickcommerce/ is empty the
+# container builds a small simulated world on first start.
 services:
-  train:
-    build: .
-    command: ["python", "-m", "quickrank.pipeline", "--out", "/data"]
-    volumes: [qrdata:/data]
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s}
   api:
     build: .
-    depends_on:
-      train: {condition: service_completed_successfully}
-      redis: {condition: service_healthy}
+    depends_on: {redis: {condition: service_healthy}}
     environment:
-      QR_JWT_SECRET: ${QR_JWT_SECRET:?set QR_JWT_SECRET to a random string of 32+ characters}
+      QR_JWT_SECRET: ${QR_JWT_SECRET:?set QR_JWT_SECRET to 32+ random characters}
       QR_REDIS_URL: redis://redis:6379/0
-      QR_LATENCY_BUDGET_MS: "80"
+      PORT: "8000"
     ports: ["8000:8000"]
-    volumes: [qrdata:/data]
-volumes:
-  qrdata:
+    volumes: ["./artifacts:/data"]

@@ -1,10 +1,18 @@
-# Versions this project was developed and tested with (Python 3.13).
+# Runtime dependencies. Versions are the ones this project was built and tested with (Python 3.13).
+# PyTorch: install the CPU wheel (see Dockerfile) — the default PyPI wheel bundles CUDA (~2.5 GB).
 numpy==2.5.3
 scipy==1.18.1
 pandas==3.0.5
+pyarrow==26.0.1
 scikit-learn==1.9.1
 joblib==1.6.0
-pydantic==2.13.5
+lightgbm==4.7.0
+faiss-cpu==1.16.1
+torch==2.16.0
+fastapi==0.168.3
 starlette==1.7.0
 uvicorn==0.54.0
+pydantic==2.13.5
 PyJWT==2.15.0
+redis==8.2.1
+prometheus-client==0.27.0

@@ -104,7 +104,7 @@ class CompiledForest:
                            for k in ("feature", "threshold", "left", "right", "value", "depth", "base")})
 
     @staticmethod
-    def from_json(s: str) -> "CompiledForest":
+    def from_json(s: str) -> CompiledForest:
         d = json.loads(s)
         return CompiledForest(np.array(d["feature"], dtype=np.int64), np.array(d["threshold"], dtype=np.float32),
                               np.array(d["left"], dtype=np.int64), np.array(d["right"], dtype=np.int64),
@@ -113,7 +113,8 @@ class CompiledForest:
 
 class LambdaMART:
     def __init__(self, n_trees: int = 300, learning_rate: float = 0.08, max_depth: int = 6, min_samples_leaf: int = 50,
-                 sigma: float = 1.0, ndcg_k: int = 10, subsample: float = 0.8, early_stopping: int = 40, seed: int = 0):
+                 sigma: float = 1.0, ndcg_k: int = 10, subsample: float = 0.8, early_stopping: int = 40, seed: int = 0,
+                 label_gain=None):
         self.n_trees = n_trees
         self.lr = learning_rate
         self.max_depth = max_depth
@@ -123,17 +124,42 @@ class LambdaMART:
         self.subsample = subsample
         self.early_stopping = early_stopping
         self.seed = seed
+        # gain per integer label; default is the classic 2^y - 1
+        self.label_gain = None if label_gain is None else np.asarray(label_gain, dtype=np.float64)
         self.trees: list[tuple] = []
         self.history: list[dict] = []
         self.feature_gain: np.ndarray | None = None
 
     # ------------------------------------------------------------ gradients
-    def _lambdas(self, S, Y, M, Wt, chunk: int = 4096):
-        """Return (lambda, hessian) padded arrays. S,Y,M,Wt: [Q, L]. Processed in query chunks to bound memory."""
-        if S.shape[0] > chunk:
-            parts = [self._lambdas(S[i:i + chunk], Y[i:i + chunk], M[i:i + chunk], Wt[i:i + chunk], chunk)
-                     for i in range(0, S.shape[0], chunk)]
-            return np.vstack([p[0] for p in parts]), np.vstack([p[1] for p in parts])
+    def _gain(self, Y):
+        return 2.0 ** Y - 1.0 if self.label_gain is None else self.label_gain[Y.astype(np.int64)]
+
+    def _lambdas(self, S, Y, M, Wt, chunk: int | None = None):
+        """Return (lambda, hessian) padded arrays. S,Y,M,Wt: [Q, L].
+
+        Queries are bucketed by list length so each [chunk, l, l] pair tensor is sized to
+        the bucket's longest list, not the global maximum (ESCI: median 16, max 188),
+        and each bucket is capped around 2e7 pair elements to bound memory."""
+        if chunk is None:
+            lens = M.sum(1)
+            order = np.argsort(lens, kind="stable")
+            lam = np.zeros_like(S)
+            hes = np.zeros_like(S)
+            i = 0
+            while i < len(order):
+                l_max = max(int(lens[order[min(i + 1, len(order)) - 1]]), 1)
+                n = max(1, int(2e7 // (l_max * l_max)))
+                # grow the bucket while the longest list in it still fits the budget
+                j = min(i + n, len(order))
+                l_max = max(int(lens[order[j - 1]]), 1)
+                j = min(i + max(1, int(2e7 // (l_max * l_max))), j)
+                ix = order[i:j]
+                l_cut = max(int(lens[ix].max()), 1)
+                a, h = self._lambdas(S[ix, :l_cut], Y[ix, :l_cut], M[ix, :l_cut], Wt[ix, :l_cut], chunk=len(ix))
+                lam[ix, :l_cut] = a
+                hes[ix, :l_cut] = h
+                i = j
+            return lam, hes
         sigma = self.sigma
         s_masked = np.where(M, S, -np.inf)
         order = np.argsort(-s_masked, axis=1, kind="stable")
@@ -142,9 +168,9 @@ class LambdaMART:
         disc = 1.0 / np.log2(rank + 2.0)
         # truncated NDCG@k: positions beyond k get zero discount
         disc = np.where(rank < self.k, disc, 0.0)
-        gain = 2.0 ** Y - 1.0
-        ideal = -np.sort(-np.where(M, Y, 0), axis=1)[:, : self.k]
-        idcg = ((2.0 ** ideal - 1.0) / np.log2(np.arange(2, ideal.shape[1] + 2))).sum(1)
+        gain = np.where(M, self._gain(Y), 0.0)
+        ideal = -np.sort(-gain, axis=1)[:, : self.k]
+        idcg = (ideal / np.log2(np.arange(2, ideal.shape[1] + 2))).sum(1)
         inv_idcg = np.where(idcg > 0, 1.0 / np.maximum(idcg, 1e-12), 0.0)[:, None, None]
 
         dS = S[:, :, None] - S[:, None, :]
@@ -160,7 +186,7 @@ class LambdaMART:
 
     # ---------------------------------------------------------------- fit
     def fit(self, X: np.ndarray, y: np.ndarray, qid_offsets: np.ndarray, weights: np.ndarray | None = None,
-            X_val=None, y_val=None, val_offsets=None, val_weights=None, log=print) -> "LambdaMART":
+            X_val=None, y_val=None, val_offsets=None, val_weights=None, log=print) -> LambdaMART:
         rng = np.random.default_rng(self.seed)
         X = np.asarray(X, dtype=np.float32)
         L = int(np.diff(qid_offsets).max())

@@ -6,12 +6,12 @@ import time
 
 import numpy as np
 import pytest
+from redis.asyncio import Redis
 
 from quickrank.retrieval.hybrid import Candidates
 from quickrank.serving.auth import TokenIssuer, create_client, verify_client
 from quickrank.serving.cache import CandidateCache, CircuitBreaker, LocalTTLCache, decode_candidates, encode_candidates
 from quickrank.serving.ratelimit import TokenBucket
-from quickrank.serving.resp import AsyncRedis, RedisError
 from quickrank.storage import db
 
 
@@ -123,32 +123,20 @@ def redis_port():
     p.terminate(); p.wait()
 
 
-def test_resp_client_against_real_redis(redis_port):
-    async def go():
-        r = AsyncRedis("127.0.0.1", redis_port, timeout=0.5)
-        assert await r.ping()
-        await r.set("k", b"\x00\x01binary\r\n", ex=10)
-        assert await r.get("k") == b"\x00\x01binary\r\n"
-        assert await r.get("missing") is None
-        assert await r.delete("k") == 1
-        with pytest.raises(RedisError):
-            await r.execute("NOPE")
-        assert await r.ping()          # reconnects after the error
-        await r.close()
-    asyncio.run(go())
-
-
 def test_two_tier_cache_with_redis_and_failover(redis_port):
     async def go():
-        c1 = CandidateCache("v1", AsyncRedis("127.0.0.1", redis_port, timeout=0.5))
+        c1 = CandidateCache("v1", Redis(port=redis_port, socket_timeout=0.5))
         await c1.set("milk", _cand())
-        c2 = CandidateCache("v1", AsyncRedis("127.0.0.1", redis_port, timeout=0.5))  # fresh L1, shared L2
+        c2 = CandidateCache("v1", Redis(port=redis_port, socket_timeout=0.5))   # fresh L1, shared L2
         got = await c2.get("milk")
         assert got is not None and list(got.ids) == list(range(5))
-        dead = CandidateCache("v1", AsyncRedis("127.0.0.1", 1, timeout=0.05))      # nothing listens on port 1
+        assert await c2.redis.ttl("qr:cand:v1:milk") > 0                         # entries expire
+        dead = CandidateCache("v1", Redis(port=1, socket_timeout=0.05, socket_connect_timeout=0.05))
         for _ in range(6):
             assert await dead.get("x") is None
         assert dead.breaker.state == "open"
-        await dead.set("y", _cand())                                               # L1 still works
+        await dead.set("y", _cand())                                              # L1 keeps working
         assert await dead.get("y") is not None
+        for r in (c1.redis, c2.redis, dead.redis):
+            await r.aclose()
     asyncio.run(go())

@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuickRank: stock-aware product search</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ground: #eef3f0;     /* cold-room mint: the dark store's chiller aisle */
+    --paper: #ffffff;
+    --ink: #14201b;
+    --muted: #5e6b66;
+    --rule: #cfdad4;
+    --basil: #1f7a4d;      /* in stock */
+    --chili: #c8372d;      /* out of stock */
+    --turmeric: #b97a06;   /* query was rewritten */
+    --focus: #2357c6;
+    --font: "Archivo", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.5; }
+  a { color: var(--ink); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  header.top { padding: 28px clamp(16px, 4vw, 48px) 0; max-width: 1240px; margin: 0 auto; }
+  .wordmark { font-stretch: 125%; font-weight: 800; font-size: clamp(34px, 5vw, 56px); letter-spacing: -0.02em; line-height: 1; margin: 0; }
+  .wordmark span { font-stretch: 62%; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .lede { max-width: 66ch; color: var(--muted); margin: 10px 0 0; }
+  nav.tabs { display: flex; gap: 4px; margin-top: 22px; border-bottom: 2px solid var(--ink); flex-wrap: wrap; }
+  nav.tabs button { font: inherit; font-weight: 650; background: none; border: 0; padding: 10px 14px 8px; cursor: pointer; color: var(--muted); border-bottom: 4px solid transparent; margin-bottom: -2px; }
+  nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+  main { max-width: 1240px; margin: 0 auto; padding: 24px clamp(16px, 4vw, 48px) 64px; }
+  .panel[hidden] { display: none; }
+
+  /* the search bar is the one loud element on the page */
+  form.searchbar { display: grid; grid-template-columns: 1fr auto; border: 2px solid var(--ink); background: var(--paper); }
+  form.searchbar input { font: inherit; font-size: clamp(20px, 2.6vw, 28px); font-weight: 600; font-stretch: 112%; border: 0; padding: 14px 18px; min-width: 0; background: transparent; color: var(--ink); }
+  form.searchbar input:focus-visible { outline-offset: -4px; }
+  form.searchbar button { font: inherit; font-weight: 700; font-size: 18px; border: 0; border-left: 2px solid var(--ink); background: var(--ink); color: var(--paper); padding: 0 26px; cursor: pointer; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; align-items: baseline; }
+  .examples small { color: var(--muted); margin-right: 4px; }
+  .chip { font: inherit; font-size: 14px; background: var(--paper); border: 1px solid var(--rule); padding: 3px 10px; cursor: pointer; border-radius: 999px; }
+  .chip:hover { border-color: var(--ink); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 18px; margin: 18px 0 0; align-items: end; }
+  .controls label { display: grid; gap: 3px; font-size: 14px; color: var(--muted); }
+  .controls select { font: inherit; color: var(--ink); padding: 6px 8px; border: 1px solid var(--rule); background: var(--paper); min-width: 200px; }
+  .toggle { display: flex !important; grid-auto-flow: column; align-items: center; gap: 8px; color: var(--ink) !important; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; margin-top: 26px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .cols { display: grid; gap: 24px; grid-template-columns: 1fr; }
+  .cols.compare { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 700px) { .cols.compare { grid-template-columns: 1fr; } }
+  h2 { font-stretch: 112%; font-size: 20px; margin: 0 0 8px; }
+  h3 { font-size: 16px; margin: 0 0 6px; }
+
+  /* pick list: what a store picker would read off the screen */
+  ol.picklist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+  ol.picklist li { display: grid; grid-template-columns: 2.2em 1fr auto; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--rule); align-items: start; }
+  .rank { font-stretch: 62%; font-weight: 700; font-size: 22px; line-height: 1.1; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .title { font-weight: 600; }
+  .sub { font-size: 14px; color: var(--muted); }
+  .price { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .stock { font-size: 13px; font-weight: 650; }
+  .stock.in { color: var(--basil); }
+  .stock.out { color: var(--chili); }
+  .act { font: inherit; font-size: 13px; background: none; border: 0; padding: 0; color: var(--chili); text-decoration: underline; cursor: pointer; }
+  .moved-up { color: var(--basil); font-size: 13px; } .moved-down { color: var(--chili); font-size: 13px; }
+
+  aside.trace { border-left: 2px solid var(--ink); padding-left: 20px; }
+  @media (max-width: 900px) { aside.trace { border-left: 0; border-top: 2px solid var(--ink); padding: 16px 0 0; } }
+  dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 18px; font-size: 15px; }
+  dl.kv dt { color: var(--muted); }
+  dl.kv dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .rewrite { color: var(--turmeric); }
+  .stages { display: grid; gap: 6px; margin: 0 0 18px; }
+  .stage { display: grid; grid-template-columns: 9.5em 1fr 4.2em; gap: 8px; align-items: center; font-size: 14px; }
+  .bar { height: 10px; background: var(--ink); min-width: 2px; }
+  .ms { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); max-width: 60ch; }
+  .unavail { margin-top: 18px; padding-top: 10px; border-top: 1px dashed var(--chili); }
+  .status { min-height: 1.5em; font-size: 14px; color: var(--muted); margin-top: 10px; }
+  .status.err { color: var(--chili); }
+
+  table.evidence { border-collapse: collapse; width: 100%; font-size: 15px; margin: 8px 0 26px; background: var(--paper); }
+  table.evidence th, table.evidence td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+  table.evidence th { font-weight: 650; border-bottom: 2px solid var(--ink); }
+  table.evidence tr.ours td { font-weight: 700; }
+  .provenance { display: inline-block; font-size: 13px; font-weight: 650; padding: 1px 8px; border: 1px solid currentColor; margin-left: 8px; vertical-align: middle; }
+  .provenance.real { color: var(--basil); } .provenance.sim { color: var(--turmeric); }
+  footer { max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px) 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 class="wordmark">QuickRank <span>search that knows what's on the shelf</span></h1>
+  <p class="lede">Type a grocery search the way people actually do (Hinglish, typos, pack sizes). QuickRank rewrites it, finds candidates two ways, ranks them for this shopper, and hides what this dark store can't deliver in 10 minutes.</p>
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" aria-controls="p-store" id="t-store">Dark store search</button>
+    <button role="tab" aria-selected="false" aria-controls="p-catalog" id="t-catalog">Amazon catalog search</button>
+    <button role="tab" aria-selected="false" aria-controls="p-evidence" id="t-evidence">How well it works</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ======================= dark store ======================= -->
+  <section class="panel" id="p-store" role="tabpanel" aria-labelledby="t-store">
+    <form class="searchbar" id="f-store" role="search">
+      <input id="q" name="q" value="doodh 1 litre" aria-label="Search the dark store" autocomplete="off" maxlength="100">
+      <button type="submit">Search</button>
+    </form>
+    <div class="examples" id="ex-store"><small>Try</small></div>
+    <div class="controls">
+      <label>Dark store <select id="store"></select></label>
+      <label>Shopper <select id="persona"></select></label>
+      <label class="toggle"><input type="checkbox" id="compare"> Compare with the ranker switched off</label>
+    </div>
+    <div class="layout">
+      <div>
+        <div class="cols" id="cols"></div>
+        <div id="unavail"></div>
+        <p class="status" id="status-store" role="status" aria-live="polite"></p>
+      </div>
+      <aside class="trace" aria-label="How this search was answered">
+        <h2>How it was answered</h2>
+        <dl class="kv" id="kv"></dl>
+        <h3>Time per stage</h3>
+        <div class="stages" id="stages"></div>
+        <p class="note">Products, stores, shoppers and stock here are simulated: a seeded world built for testing stock and personalisation. <span id="demo-note"></span></p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ======================= real catalog ======================= -->
+  <section class="panel" id="p-catalog" role="tabpanel" aria-labelledby="t-catalog" hidden>
+    <form class="searchbar" id="f-cat" role="search">
+      <input id="qc" value="wireless earbuds for running" aria-label="Search the Amazon catalog" autocomplete="off" maxlength="200">
+      <button type="submit">Search</button>
+    </form>
+    <div class="examples" id="ex-cat"><small>Try</small></div>
+    <div class="layout">
+      <div><ol class="picklist" id="cat-results"></ol><p class="status" id="status-cat" role="status" aria-live="polite"></p></div>
+      <aside class="trace">
+        <h2>About this index</h2>
+        <dl class="kv" id="cat-kv"></dl>
+        <h3>Time per stage</h3>
+        <div class="stages" id="cat-stages"></div>
+        <p class="note">Real Amazon US products and titles from the public Shopping Queries (ESCI) dataset. Candidates come from keyword search and a learned embedding index, then a LightGBM ranker orders them. No stock or shoppers exist in this data.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ======================= evidence ======================= -->
+  <section class="panel" id="p-evidence" role="tabpanel" aria-labelledby="t-evidence" hidden>
+    <div id="evidence"><p class="note">Loading results…</p></div>
+  </section>
+</main>
+<footer>Source, method and limitations: see the README in the GitHub repository. API documentation: <a href="/docs">/docs</a>.</footer>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { token: null, persona: "regular", meta: null, lastIds: [] };
+const STORE_EXAMPLES = ["doodh 1 litre", "pyaaz 1kg", "mlik", "sabzi", "anda", "chips masala", "atta 5kg", "cold drink"];
+const CAT_EXAMPLES = ["wireless earbuds for running", "iphone 12 case clear", "gluten free bread", "usb c charger 65w", "kids rain boots"];
+const fmt = (x, d = 3) => (x == null ? "–" : Number(x).toFixed(d));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, opts = {}) {
+  const headers = { "content-type": "application/json", ...(state.token ? { authorization: `Bearer ${state.token}` } : {}) };
+  const r = await fetch(path, { ...opts, headers });
+  if (r.status === 401 && path !== "/v1/demo/token") { await getToken(); return api(path, opts); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body?.error?.message || `Request failed (${r.status})`);
+  return body;
+}
+async function getToken() {
+  const t = await api("/v1/demo/token", { method: "POST", body: JSON.stringify({ persona: state.persona }) });
+  state.token = t.access_token;
+}
+
+// ---------------------------------------------------------------- tabs
+document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll('nav.tabs button').forEach((x) => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== b.getAttribute("aria-controls")));
+  if (b.id === "t-evidence") renderEvidence();
+}));
+
+function chips(el, list, input, form) {
+  list.forEach((q) => { const c = document.createElement("button"); c.type = "button"; c.className = "chip"; c.textContent = q;
+    c.onclick = () => { $(input).value = q; $(form).requestSubmit(); }; $(el).appendChild(c); });
+}
+
+// ---------------------------------------------------------------- dark store
+function stages(el, t) {
+  const order = ["query_understanding", "retrieval", "features", "model", "total"];
+  const names = { query_understanding: "Understand query", retrieval: "Find candidates", features: "Build features", model: "Rank", total: "Total",
+                  bm25: "Keyword search", dense: "Embedding search", fuse: "Merge lists", rerank: "Rank" };
+  const keys = Object.keys(t).sort((a, b) => (order.indexOf(a) + 99 * (order.indexOf(a) < 0)) - (order.indexOf(b) + 99 * (order.indexOf(b) < 0)));
+  const max = Math.max(...Object.values(t), 0.001);
+  $(el).innerHTML = keys.map((k) => `<div class="stage"><span>${names[k] || k}</span><span class="bar" style="width:${(100 * t[k] / max).toFixed(1)}%"></span><span class="ms">${fmt(t[k], 2)} ms</span></div>`).join("");
+}
+function item(p, i, opts = {}) {
+  const move = opts.prev ? opts.prev.indexOf(p.product_id) : -1;
+  let mv = "";
+  if (opts.prev && move >= 0 && move !== i) mv = move > i ? `<span class="moved-up">up ${move - i}</span>` : `<span class="moved-down">down ${i - move}</span>`;
+  if (opts.prev && move < 0) mv = `<span class="moved-up">new in top ${opts.prev.length}</span>`;
+  const canEdit = opts.editable && p.in_stock;
+  return `<li><span class="rank">${i + 1}</span><div><div class="title">${esc(p.title)}</div>
+    <div class="sub">${esc(p.size)} · ${p.veg ? "veg" : "non-veg"} ${mv}</div>
+    <div class="stock ${p.in_stock ? "in" : "out"}">${p.in_stock ? "In stock" : "Out of stock"}
+    ${canEdit ? ` · <button class="act" data-pid="${p.product_id}">Mark sold out</button>` : ""}</div></div>
+    <div class="price">₹${fmt(p.price_inr, 0)}</div></li>`;
+}
+async function searchStore(ev) {
+  ev?.preventDefault();
+  const q = $("#q").value.trim(); if (!q) { $("#status-store").textContent = "Type something to search for."; return; }
+  const store = +$("#store").value, compare = $("#compare").checked;
+  $("#status-store").className = "status"; $("#status-store").textContent = "Searching…";
+  try {
+    if (!state.token) await getToken();
+    const base = `/v1/search?q=${encodeURIComponent(q)}&store_id=${store}&limit=10&debug=true`;
+    const [ltr, rrf] = await Promise.all([api(base + "&ranker=ltr"), compare ? api(base + "&ranker=hybrid") : null]);
+    const editable = store === state.meta.demo_store;
+    const col = (r, heading, prev) => `<div><h2>${heading}</h2><ol class="picklist">${r.results.map((p, i) => item(p, i, { editable, prev })).join("")}</ol></div>`;
+    $("#cols").className = "cols" + (compare ? " compare" : "");
+    $("#cols").innerHTML = compare
+      ? col(rrf, "Ranker off (retrieval order)") + col(ltr, "Ranker on", rrf.results.map((p) => p.product_id))
+      : col(ltr, `Results for “${esc(q)}”`);
+    $("#unavail").innerHTML = (ltr.unavailable_matches || []).map((u) => `<div class="unavail"><h3>Sold out here: ${esc(u.title)}</h3>
+      <p class="sub">In stock instead:</p><ol class="picklist">${u.substitutes.map((s, i) => item(s, i)).join("")}</ol></div>`).join("");
+    const qu = ltr.query_understanding;
+    const rows = [["You typed", esc(q)], ["Searched for", `<span class="${qu.rewritten !== q.toLowerCase() ? "rewrite" : ""}">${esc(qu.rewritten || "–")}</span>`],
+      ["Spelling fixes", Object.entries(qu.corrections).map(([a, b]) => `${esc(a)} → ${esc(b)}`).join(", ") || "none"],
+      ["Pack size", qu.size ? `${qu.size.value} ${qu.size.unit}` : "any"], ["Brand", qu.brands.join(", ") || "any"],
+      ["Aisle", qu.category || "–"], ["Candidates", ltr.n_candidates], ["Cache", ltr.cache_hit ? "hit (retrieval reused)" : "miss"],
+      ["Fallback used", ltr.degraded || "no"]];
+    $("#kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+    stages("#stages", ltr.timings_ms || {});
+    $("#status-store").textContent = "";
+    document.querySelectorAll(".act").forEach((b) => (b.onclick = () => soldOut(+b.dataset.pid)));
+  } catch (e) { $("#status-store").className = "status err"; $("#status-store").textContent = `Search failed: ${e.message}`; }
+}
+async function soldOut(pid) {
+  try {
+    await api("/v1/inventory/events", { method: "POST", body: JSON.stringify({ events: [{ store_id: state.meta.demo_store, product_id: pid, quantity: 0 }] }) });
+    await searchStore();
+    $("#status-store").textContent = "Marked sold out. The next search already reflects it.";
+  } catch (e) { $("#status-store").className = "status err"; $("#status-store").textContent = `Could not update stock: ${e.message}`; }
+}
+
+// ---------------------------------------------------------------- catalog
+async function searchCatalog(ev) {
+  ev?.preventDefault();
+  const q = $("#qc").value.trim(); if (!q) return;
+  $("#status-cat").className = "status"; $("#status-cat").textContent = "Searching 1.2 million products…";
+  try {
+    if (!state.token) await getToken();
+    const r = await api(`/v1/catalog/search?q=${encodeURIComponent(q)}&k=15`);
+    $("#cat-results").innerHTML = r.results.map((p, i) => `<li><span class="rank">${i + 1}</span><div><div class="title">${esc(p.title)}</div>
+      <div class="sub">${esc(p.brand || "no brand")}${p.color ? " · " + esc(p.color) : ""}</div>
+      <div class="sub">found by ${p.retrieved_by.map((x) => (x === "bm25" ? "keywords" : "embeddings")).join(" and ")}</div></div>
+      <div class="price">${fmt(p.score, 2)}</div></li>`).join("");
+    stages("#cat-stages", r.timings_ms);
+    $("#status-cat").textContent = r.results.length ? "" : "Nothing matched. Try fewer words.";
+  } catch (e) { $("#status-cat").className = "status err"; $("#status-cat").textContent = `Search failed: ${e.message}`; }
+}
+
+// ---------------------------------------------------------------- evidence
+function renderEvidence() {
+  const r = state.meta?.reports || {};
+  let html = "";
+  const rank = r.esci_ranking?.test;
+  if (rank) {
+    const rows = Object.entries(rank).sort((a, b) => b[1].ndcg.mean - a[1].ndcg.mean);
+    html += `<h2>Re-ranking Amazon search results <span class="provenance real">real human labels</span></h2>
+      <p class="note">Amazon ESCI Task 1, US, official test split: ${r.esci_ranking.data.queries.test.toLocaleString()} queries. NDCG uses the official gains (Exact 1, Substitute 0.1, Complement 0.01). For reference, the dataset paper's fine-tuned cross-encoder baseline scores 0.83.</p>
+      <table class="evidence"><thead><tr><th>System</th><th>NDCG</th><th>95% interval</th><th>NDCG@10</th><th>MRR@10</th></tr></thead><tbody>${rows.map(([n, m]) =>
+      `<tr class="${n === "lgbm_lambdamart_all_features" ? "ours" : ""}"><td>${n}</td><td>${fmt(m.ndcg.mean, 4)}</td><td>${fmt(m.ndcg.ci_low, 4)} to ${fmt(m.ndcg.ci_high, 4)}</td><td>${fmt(m["ndcg@10"].mean, 4)}</td><td>${fmt(m["mrr@10"].mean, 4)}</td></tr>`).join("")}</tbody></table>`;
+  }
+  const ret = r.esci_retrieval?.systems;
+  if (ret) {
+    html += `<h2>Finding candidates in 1.2M products <span class="provenance real">real human labels</span></h2>
+      <p class="note">Share of annotator-judged Exact matches found in the top 100 and top 1000. Unjudged relevant products also exist, so these numbers are conservative.</p>
+      <table class="evidence"><thead><tr><th>Retriever</th><th>Recall@100</th><th>Recall@1000</th><th>p50 latency</th></tr></thead><tbody>${Object.entries(ret).map(([n, m]) =>
+      `<tr><td>${n}</td><td>${fmt(m["recall@100"].mean, 4)}</td><td>${fmt(m["recall@1000"].mean, 4)}</td><td>${fmt(m.latency_ms.p50, 2)} ms</td></tr>`).join("")}</tbody></table>`;
+  }
+  const sim = r.simulator_eval?.systems;
+  if (sim) {
+    html += `<h2>Stock, position bias and personalisation <span class="provenance sim">simulated shoppers</span></h2>
+      <p class="note">ESCI has no stock, users or clicks, so these effects are measured in a seeded simulation (${r.simulator_eval.n_sessions.toLocaleString()} held-out searches). They show the method works when the simulator's assumptions hold, not how it performs on real traffic.</p>
+      <table class="evidence"><thead><tr><th>System</th><th>NDCG@10</th><th>Out of stock in top 10</th></tr></thead><tbody>${Object.entries(sim).map(([n, m]) =>
+      `<tr class="${n === "quickrank" ? "ours" : ""}"><td>${n}</td><td>${fmt(m.ndcg.mean, 3)}</td><td>${fmt(100 * m.oos10.mean, 1)}%</td></tr>`).join("")}</tbody></table>`;
+  }
+  $("#evidence").innerHTML = html || `<p class="note">No reports are bundled with this deployment.</p>`;
+}
+
+// ---------------------------------------------------------------- boot
+(async function boot() {
+  chips("#ex-store", STORE_EXAMPLES, "#q", "#f-store");
+  chips("#ex-cat", CAT_EXAMPLES, "#qc", "#f-cat");
+  $("#f-store").addEventListener("submit", searchStore);
+  $("#f-cat").addEventListener("submit", searchCatalog);
+  $("#compare").addEventListener("change", () => searchStore());
+  $("#store").addEventListener("change", () => searchStore());
+  $("#persona").addEventListener("change", async (e) => { state.persona = e.target.value; await getToken(); searchStore(); });
+  try {
+    state.meta = await api("/v1/meta");
+    $("#store").innerHTML = state.meta.stores.map((s) => `<option value="${s.store_id}">${esc(s.name)}</option>`).join("");
+    $("#persona").innerHTML = Object.entries(state.meta.personas).map(([k, p]) => `<option value="${k}">${esc(p.label)}${p.purchases ? ` (${p.purchases} past orders)` : ""}</option>`).join("");
+    $("#demo-note").textContent = `In the demo store you can mark items sold out and watch the ranking adapt; changes reset when the service restarts.`;
+    if (!state.meta.catalog_enabled) { $("#t-catalog").title = "The catalog index is not loaded on this deployment"; }
+    await getToken();
+    searchStore();
+  } catch (e) { $("#status-store").className = "status err"; $("#status-store").textContent = `The service is not responding: ${e.message}`; }
+})();
+</script>
+</body>
+</html>
