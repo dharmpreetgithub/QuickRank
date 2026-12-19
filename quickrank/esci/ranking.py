@@ -244,6 +244,9 @@ def run(data: Path, out: Path, epochs: int = 4, quick: bool = False) -> dict:
         parts.append(Xf)
         del pv_f
     Xtr = pd.concat(parts).sort_index().reset_index(drop=True)
+    # persisted so build_serving.py can train its ranker on the same leakage-free dense scores
+    pd.DataFrame({"query_id": tr.query_id.values, "product_id": tr.product_id.values,
+                  "two_tower_cos_oof": Xtr.two_tower_cos.values}).to_parquet(out / "oof_two_tower_train.parquet")
     Xva, Xte = fb.build(va), fb.build(te)
     rep["feature_seconds"] = time.time() - t0
     ytr, yva = tr.grade.values, va.grade.values

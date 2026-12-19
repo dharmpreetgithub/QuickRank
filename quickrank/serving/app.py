@@ -250,6 +250,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         start = (st.conn.execute("SELECT COALESCE(MAX(session_id), 0) FROM search_sessions").fetchone()[0] or 0) + 1
         st.session_seq = itertools.count(max(start, 10_000_000))
         st.personas = _personas(st.bundle)
+        st.store_names = {int(i): f"{n}, {c}" for i, n, c in
+                          st.conn.execute("SELECT store_id, name, city FROM stores ORDER BY store_id")}
         st.catalog = None
         if settings.catalog_dir:
             from quickrank.serving.catalog_engine import CatalogEngine
@@ -311,12 +313,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         eng = st.bundle.engine
         t0 = time.perf_counter()
         pq = eng.qu.parse(q)
+        t_qu = (time.perf_counter() - t0) * 1e3
         key = pq.cache_key()
         cand = await st.cache.get(key)
         cache_hit = cand is not None
         if cand is None:
             cand = await run_in_threadpool(eng.retriever.retrieve, pq)
             await st.cache.set(key, cand)
+        t_ret = (time.perf_counter() - t0) * 1e3 - t_qu
         stock = st.inventory.in_stock(store_id)
         budget = st.settings.latency_budget_ms
         res = None
@@ -339,6 +343,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ids = res.ids
             items = [prod(int(p), res.scores[i]) for i, p in enumerate(ids)]
             degraded = res.degraded
+            # parsing and retrieval ran here (cache in front of retrieval), not inside engine.search
+            res.timings_ms["query_understanding"] = t_qu
+            res.timings_ms["retrieval"] = t_ret
+            res.timings_ms["total"] = (time.perf_counter() - t0) * 1e3
             if degraded:
                 st.metrics.degraded.labels(reason=degraded).inc()
             for stage, ms in res.timings_ms.items():
@@ -457,6 +465,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         st.metrics.queue.labels(writer="search_log").set(st.search_log.queue.qsize())
         st.metrics.l1_items.set(len(st.cache.l1))
         return Response(st.metrics.render(), media_type="text/plain; version=0.0.4")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#14201b"/>'
+               '<path d="M8 22V10h7a5 5 0 0 1 0 10h-3l6 5" stroke="#eef3f0" stroke-width="3" fill="none"/></svg>')
+        return Response(svg, media_type="image/svg+xml")
 
     @app.get("/", include_in_schema=False)
     async def index():

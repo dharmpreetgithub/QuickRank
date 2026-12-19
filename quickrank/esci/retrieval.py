@@ -54,7 +54,8 @@ def rrf(lists: list[np.ndarray], k: int = 60, depth: int = 1000) -> np.ndarray:
     return np.array(sorted(score, key=score.get, reverse=True), dtype=np.int64)
 
 
-def run(data: Path, art: Path, n_queries: int | None = None, threads: int = 2) -> dict:
+def run(data: Path, art: Path, n_queries: int | None = None, threads: int = 2, encoder: str = "two_tower.pt",
+        tag: str = "", hnsw: bool = True) -> dict:
     faiss.omp_set_num_threads(threads)
     t_all = time.time()
     corpus = pd.read_parquet(data / "corpus.parquet")
@@ -78,7 +79,8 @@ def run(data: Path, art: Path, n_queries: int | None = None, threads: int = 2) -
     rep["bm25_nnz"] = int(bm.W.nnz)
 
     # ---- dense
-    enc = TwoTowerEncoder.load(art / "two_tower.pt", threads=threads)
+    enc = TwoTowerEncoder.load(art / encoder, threads=threads)
+    rep["encoder"] = encoder
     t0 = time.time()
     P = enc.encode(text, "product", batch=20000).astype(np.float32)
     rep["encode_corpus_seconds"] = time.time() - t0
@@ -93,11 +95,12 @@ def run(data: Path, art: Path, n_queries: int | None = None, threads: int = 2) -
     ivf.train(sample)
     ivf.add(P)
     rep["ivf_build_seconds"] = time.time() - t0
-    t0 = time.time()
-    hnsw = faiss.IndexHNSWFlat(d, 32, faiss.METRIC_INNER_PRODUCT)
-    hnsw.hnsw.efConstruction = 80
-    hnsw.add(P)
-    rep["hnsw_build_seconds"] = time.time() - t0
+    if hnsw:
+        t0 = time.time()
+        hnsw_index = faiss.IndexHNSWFlat(d, 32, faiss.METRIC_INNER_PRODUCT)
+        hnsw_index.hnsw.efConstruction = 80
+        hnsw_index.add(P)
+        rep["hnsw_build_seconds"] = time.time() - t0
     rep["peak_rss_gb_after_indexes"] = rss_gb()
 
     def timed_search(index, k=1000, **params):
@@ -126,16 +129,16 @@ def run(data: Path, art: Path, n_queries: int | None = None, threads: int = 2) -
     systems["dense_exact"], lats["dense_exact"] = timed_search(flat)
     for nprobe in (8, 32, 128):
         systems[f"dense_ivf_nprobe{nprobe}"], lats[f"dense_ivf_nprobe{nprobe}"] = timed_search(ivf, nprobe=nprobe)
-    for ef in (64, 256):
-        systems[f"dense_hnsw_ef{ef}"], lats[f"dense_hnsw_ef{ef}"] = timed_search(hnsw, efSearch=ef)
+    for ef in ((64, 256) if hnsw else ()):
+        systems[f"dense_hnsw_ef{ef}"], lats[f"dense_hnsw_ef{ef}"] = timed_search(hnsw_index, efSearch=ef)
     lat = []
     hyb = []
-    for a, b in zip(systems["bm25"], systems["dense_exact"]):
+    for a, b in zip(systems["bm25"], systems["dense_ivf_nprobe32"]):   # the configuration that is served
         t = time.perf_counter()
         hyb.append(rrf([a, b]))
         lat.append((time.perf_counter() - t) * 1e3)
     systems["hybrid_rrf_bm25_dense"] = hyb
-    lats["hybrid_rrf_bm25_dense"] = lats["bm25"] + lats["dense_exact"] + np.array(lat)
+    lats["hybrid_rrf_bm25_dense"] = lats["bm25"] + lats["dense_ivf_nprobe32"] + np.array(lat)
 
     per = {}
     for name, lists in systems.items():
@@ -156,7 +159,7 @@ def run(data: Path, art: Path, n_queries: int | None = None, threads: int = 2) -
         "dense_vs_bm25": paired_bootstrap(per["bm25"]["recall@100"], per["dense_exact"]["recall@100"])}
     rep["peak_rss_gb"] = rss_gb()
     rep["seconds_total"] = time.time() - t_all
-    (art / "retrieval_report.json").write_text(json.dumps(rep, indent=2))
+    (art / f"retrieval_report{tag}.json").write_text(json.dumps(rep, indent=2))
     return rep
 
 
@@ -179,11 +182,14 @@ def main():
     ap.add_argument("--data", default="data/esci")
     ap.add_argument("--art", default="artifacts/esci")
     ap.add_argument("--n", type=int, default=None)
+    ap.add_argument("--encoder", default="two_tower.pt")
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--no-hnsw", action="store_true")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    rep = run(Path(a.data), Path(a.art), a.n)
+    rep = run(Path(a.data), Path(a.art), a.n, encoder=a.encoder, tag=a.tag, hnsw=not a.no_hnsw)
     md = markdown(rep)
-    (Path(a.art) / "retrieval_report.md").write_text(md + "\n")
+    (Path(a.art) / f"retrieval_report{a.tag}.md").write_text(md + "\n")
     print(md)
 
 

@@ -54,7 +54,7 @@ def serving_features(queries: list[str], rows: np.ndarray, bm25: BM25Index, qvec
         X[j, 7] = len(qt)
         X[j, 8] = len(tt)
         X[j, 9] = float(bool(b))
-    X[:, 6] = np.einsum("ij,ij->i", qvec, pvec[rows])
+    X[:, 6] = np.einsum("ij,ij->i", qvec, np.asarray(pvec[rows], dtype=np.float32))
     return X
 
 
@@ -71,9 +71,13 @@ def rrf(lists: list[np.ndarray], k: int = 60) -> tuple[np.ndarray, dict]:
 
 
 class CatalogEngine:
-    def __init__(self, corpus: pd.DataFrame, bm25: BM25Index, index, encoder: TwoTowerEncoder, pvec: np.ndarray,
-                 ranker: lgb.Booster, nprobe: int = 32, meta: dict | None = None):
-        self.corpus, self.bm25, self.index, self.encoder, self.pvec, self.ranker = corpus, bm25, index, encoder, pvec, ranker
+    def __init__(self, corpus: pd.DataFrame, bm25: BM25Index, index, retrieval_encoder: TwoTowerEncoder,
+                 rerank_encoder: TwoTowerEncoder, pvec: np.ndarray, ranker: lgb.Booster, nprobe: int = 32,
+                 meta: dict | None = None):
+        """retrieval_encoder: query tower for the FAISS index (trained for recall over the corpus).
+        rerank_encoder + pvec: the re-ranking encoder whose cosine is a ranker feature (float16 vectors)."""
+        self.corpus, self.bm25, self.index, self.ranker = corpus, bm25, index, ranker
+        self.retrieval_encoder, self.encoder, self.pvec = retrieval_encoder, rerank_encoder, pvec
         self.index.nprobe = nprobe
         self.titles = corpus.product_title.str.lower().values
         self.brands = corpus.product_brand.str.lower().values
@@ -90,11 +94,12 @@ class CatalogEngine:
         corpus = pd.read_parquet(d / "catalog.parquet")
         bm25 = joblib.load(d / "bm25.joblib")
         index = faiss.read_index(str(d / "faiss_ivf.index"))
-        pvec = np.load(d / "product_vectors.npy", mmap_mode="r")
+        pvec = np.load(d / "rerank_product_vectors_f16.npy", mmap_mode="r")
+        ret = TwoTowerEncoder.load(d / "retrieval_two_tower.pt", threads=threads)
         enc = TwoTowerEncoder.load(d / "two_tower.pt", threads=threads)
         ranker = lgb.Booster(model_file=str(d / "serving_ranker.txt"))
         meta = json.loads((d / "serving_report.json").read_text()) if (d / "serving_report.json").exists() else {}
-        return cls(corpus, bm25, index, enc, pvec, ranker, meta.get("nprobe", 32), meta)
+        return cls(corpus, bm25, index, ret, enc, pvec, ranker, meta.get("nprobe", 32), meta)
 
     def search(self, q: str, k: int = 20, depth: int = 200, rerank: int = 100) -> dict:
         t = {}
@@ -102,8 +107,7 @@ class CatalogEngine:
         lex, _ = self.bm25.search(q, depth)
         t["bm25"] = (time.perf_counter() - t0) * 1e3
         t1 = time.perf_counter()
-        qv = self.encoder.encode([q], "query").astype(np.float32)
-        _, I = self.index.search(qv, depth)
+        _, I = self.index.search(self.retrieval_encoder.encode([q], "query").astype(np.float32), depth)
         dense = I[0][I[0] >= 0]
         t["dense"] = (time.perf_counter() - t1) * 1e3
         t2 = time.perf_counter()
@@ -112,6 +116,7 @@ class CatalogEngine:
         t["fuse"] = (time.perf_counter() - t2) * 1e3
         t3 = time.perf_counter()
         if len(ids):
+            qv = self.encoder.encode([q], "query").astype(np.float32)
             X = serving_features([q] * len(ids), ids, self.bm25, np.repeat(qv, len(ids), 0), self.pvec,
                                  self.titles, self.brands)
             s = self.ranker.predict(X)

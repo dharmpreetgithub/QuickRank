@@ -53,10 +53,13 @@ def run(data: Path, model_dir: Path, out: Path, n_e2e: int = 2000, nlist: int = 
     joblib.dump(bm, out / "bm25.joblib")
     rep["bm25_seconds"] = time.time() - t0
     shutil.copy(model_dir / "two_tower.pt", out / "two_tower.pt")
-    enc = TwoTowerEncoder.load(out / "two_tower.pt", threads=2)
+    shutil.copy(model_dir / "retrieval_two_tower.pt", out / "retrieval_two_tower.pt")
+    enc = TwoTowerEncoder.load(out / "two_tower.pt", threads=2)                 # re-ranking feature
+    ret = TwoTowerEncoder.load(out / "retrieval_two_tower.pt", threads=2)       # candidate generation
     t0 = time.time()
-    P = enc.encode(text, "product", batch=20000).astype(np.float32)
-    np.save(out / "product_vectors.npy", P)
+    P_rerank = enc.encode(text, "product", batch=20000).astype(np.float16)
+    np.save(out / "rerank_product_vectors_f16.npy", P_rerank)
+    P = ret.encode(text, "product", batch=20000).astype(np.float32)
     rep["encode_seconds"] = time.time() - t0
     t0 = time.time()
     quant = faiss.IndexFlatIP(P.shape[1])
@@ -74,9 +77,15 @@ def run(data: Path, model_dir: Path, out: Path, n_e2e: int = 2000, nlist: int = 
         uq = df["query"].unique().tolist()
         qv = dict(zip(uq, enc.encode(uq, "query")))
         Q = np.stack([qv[q] for q in df["query"]])
-        return serving_features(df["query"].tolist(), row[df.product_id].values, bm, Q, P, titles, brands)
+        return serving_features(df["query"].tolist(), row[df.product_id].values, bm, Q, P_rerank, titles, brands)
     parts = {s: task1[task1.subset == s].reset_index(drop=True) for s in ("train", "val", "test")}
     X = {s: feats(d) for s, d in parts.items()}
+    # training pairs: replace the in-sample dense score with the cross-fitted one from ranking.py,
+    # otherwise the ranker over-trusts it (the stacking leakage measured in ranking_report.json)
+    oof = pd.read_parquet(model_dir / "oof_two_tower_train.parquet")
+    m = parts["train"].merge(oof, on=["query_id", "product_id"], how="left")
+    assert m.two_tower_cos_oof.notna().all() and len(m) == len(parts["train"])
+    X["train"][:, SERVING_FEATURES.index("two_tower_cos")] = m.two_tower_cos_oof.values
     g = {s: d.groupby("query_id", sort=False).size().values for s, d in parts.items()}
     dtr = lgb.Dataset(X["train"], parts["train"].grade.values, group=g["train"], feature_name=SERVING_FEATURES)
     dva = lgb.Dataset(X["val"], parts["val"].grade.values, group=g["val"], reference=dtr)
@@ -107,7 +116,7 @@ def run(data: Path, model_dir: Path, out: Path, n_e2e: int = 2000, nlist: int = 
         r = eng.search(qtext[q], k=10)
         lat.append((time.perf_counter() - t0) * 1e3)
         lex, _ = eng.bm25.search(qtext[q], 200)
-        _, I = eng.index.search(eng.encoder.encode([qtext[q]], "query").astype(np.float32), 200)
+        _, I = eng.index.search(eng.retrieval_encoder.encode([qtext[q]], "query").astype(np.float32), 200)
         from quickrank.serving.catalog_engine import rrf
         fused, _ = rrf([("bm25", lex), ("dense", I[0][I[0] >= 0])])
         reranked = row[[h["product_id"] for h in r["results"]]].values
