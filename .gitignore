@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+logs/
+artifacts/quickrank.db*
+artifacts/sim/
+artifacts/models/
+*.db-wal
+*.db-shm

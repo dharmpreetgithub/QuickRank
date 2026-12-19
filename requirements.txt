@@ -1,0 +1,10 @@
+# Versions this project was developed and tested with (Python 3.13).
+numpy==2.5.3
+scipy==1.18.1
+pandas==3.0.5
+scikit-learn==1.9.1
+joblib==1.6.0
+pydantic==2.13.5
+starlette==1.7.0
+uvicorn==0.54.0
+PyJWT==2.15.0
