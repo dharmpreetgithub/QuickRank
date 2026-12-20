@@ -65,10 +65,20 @@ jobs:
           USER=$(curl -fsS -H "Authorization: Bearer $HF_TOKEN" https://huggingface.co/api/whoami-v2 | python3 -c 'import sys,json;print(json.load(sys.stdin)["name"])')
           SPACE=${HF_SPACE:-$USER/quickrank}
           echo "deploying to $SPACE"
-          # create the Space if it does not exist (free CPU Basic hardware, Docker SDK, public)
-          curl -sS -X POST https://huggingface.co/api/repos/create -H "Authorization: Bearer $HF_TOKEN" \
-               -H "Content-Type: application/json" \
-               -d "{\"type\":\"space\",\"name\":\"${SPACE#*/}\",\"sdk\":\"docker\",\"private\":false}" || true
+          # Docker Space on cpu-basic hardware. Since mid-2026 Hugging Face only allows this for
+          # PRO/Team/Enterprise accounts; a free account gets HTTP 402. Detect that and skip with a
+          # visible warning instead of failing the build, since it is an account plan, not a code fault.
+          if ! curl -sSf -o /dev/null -H "Authorization: Bearer $HF_TOKEN" "https://huggingface.co/api/spaces/$SPACE"; then
+            CODE=$(curl -sS -o /tmp/create.json -w '%{http_code}' -X POST https://huggingface.co/api/repos/create \
+                 -H "Authorization: Bearer $HF_TOKEN" -H "Content-Type: application/json" \
+                 -d "{\"type\":\"space\",\"name\":\"${SPACE#*/}\",\"sdk\":\"docker\",\"private\":false}")
+            if [ "$CODE" = 402 ] || grep -q "requires a PRO subscription" /tmp/create.json; then
+              echo "::warning::Not deployed: Hugging Face requires a PRO subscription for Docker Spaces on cpu-basic (HTTP $CODE)."
+              echo "### Not deployed: Hugging Face requires PRO for Docker Spaces" >> $GITHUB_STEP_SUMMARY
+              exit 0
+            fi
+            [ "$CODE" -lt 300 ] || { echo "::error::Space creation failed (HTTP $CODE)"; cat /tmp/create.json; exit 1; }
+          fi
           git config user.email "ci@users.noreply.github.com" && git config user.name "ci"
           # one history-free commit without the PNG figures: HF rejects binary files anywhere in pushed history
           git checkout -q --orphan space
