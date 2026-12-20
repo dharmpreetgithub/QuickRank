@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+logs/
+data/
+# model binaries and indexes are published as GitHub Release assets, not committed
+artifacts/**/*.db*
+artifacts/**/sim/
+artifacts/**/models/
+artifacts/**/*.pt
+artifacts/**/*.npy
+artifacts/**/*.npz
+artifacts/**/*.index
+artifacts/**/*.joblib
+artifacts/**/*.parquet
+artifacts/**/*.txt

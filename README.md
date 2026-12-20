@@ -1,0 +1,130 @@
+# QuickRank
+
+[![ci](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml/badge.svg?branch=dev/v2)](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml)
+
+**Product search for 10-minute grocery delivery.** QuickRank understands how people actually type
+(`pyaaz 1kg`, `doodh`, `mlik`), finds candidates with keyword and embedding search, ranks them with
+LambdaMART for the individual shopper, and never shows what the shopper's dark store can't deliver right now.
+
+The same retrieval-and-ranking stack is evaluated on **real Amazon search data** (1.2M products, human
+relevance labels) and served as a FastAPI product with a live demo UI.
+
+| | Result | Data |
+|---|---|---|
+| Re-ranking real search results | **0.8449 NDCG** on 8,956 test queries (paper baseline: 0.83); +0.024 over BM25, p < 0.001 | Amazon ESCI, human labels |
+| Finding candidates in 1.2M products | hybrid Recall@100 **0.4945** vs 0.4554 for BM25 (+0.039, p < 0.001), in 3.9 ms | Amazon ESCI, human labels |
+| End to end: retrieve + re-rank | NDCG@10 +0.041 over retrieval order (p < 0.001); **7.7 ms p50** in-process over 1.2M products | Amazon ESCI, human labels |
+| Stock-aware, debiased, personalised | NDCG@10 **0.823** vs 0.510 (stock-blind BM25), 0% out-of-stock in top 10 | simulated shoppers |
+| Serving | dark-store search **1.3 ms p50**, ~500 req/s on one worker (2 vCPU) | measured |
+
+Simulated and real results are kept apart everywhere; details and confidence intervals are in
+[docs/EVALUATION.md](docs/EVALUATION.md).
+
+| Dark-store search (simulated store, live stock) | Real Amazon catalog (1.2M products) |
+|---|---|
+| ![dark store](docs/figures/ui_dark_store.png) | ![catalog](docs/figures/ui_catalog.png) |
+
+## Why this problem
+
+On quick-commerce apps (Blinkit, Zepto, Instamart), search decides what lands in the basket, under
+constraints ordinary e-commerce search can ignore:
+- the shopper can only buy what one dark store holds, and stock changes by the minute;
+- queries are short, transliterated and misspelt;
+- click logs are biased, because people click what is shown first, so naive learning-to-rank learns the
+  old ranking's mistakes.
+
+## What it does
+
+```mermaid
+flowchart LR
+  Q["query: 'pyaaz 1kg'"] --> QU["Query understanding<br/>spell fix → Hinglish rewrite → size/brand parse<br/>pyaaz→pyaz→onion, 1kg→1000 g"]
+  QU --> R1[BM25F]
+  QU --> R2[two-tower + FAISS]
+  QU --> R3[category channel]
+  R1 & R2 & R3 --> F[RRF fusion<br/>candidate cache]
+  F --> S["stock mask<br/>(live, per store)"]
+  S --> L[features → LambdaMART<br/>personalised, position-debiased]
+  L --> B[stock rule + in-stock substitutes]
+  B --> OUT[results]
+  INV[inventory events] -.-> S
+```
+
+| Stage | How | Evidence |
+|---|---|---|
+| Query understanding | SymSpell spelling correction, curated Hinglish lexicon, pack-size and brand parsing, query-type classifier trained on clicks | unseen Hinglish spellings: NDCG@10 0.106 → 0.699 (sim) |
+| Candidate retrieval | BM25 + a two-tower encoder trained *for retrieval* + FAISS IVF, fused by reciprocal-rank fusion | +0.039 Recall@100 over BM25 on 1.2M real products |
+| Ranking | LightGBM LambdaMART (real data); inverse-propensity-weighted LambdaMART (click logs) | 0.8449 NDCG on ESCI; +0.010 from position-bias correction (sim) |
+| Availability | stock is a hard rule after scoring; sold-out exact matches return in-stock substitutes | 31% → 0% out-of-stock in top 10 (sim) |
+| Serving | FastAPI, JWT scopes, rate limits, L1/Redis candidate cache, inventory stream, latency-budget fallbacks, Prometheus | 1.3 ms p50; 0.09% fallbacks at 32 concurrent clients |
+
+## Engineering findings worth reading
+
+These came out of testing on real data, and each changed the design:
+
+1. **Stacking leakage.** The first real-data run showed the two-tower feature *lowering* test NDCG (0.8218
+   with it, 0.8383 without), while taking 85% of LightGBM's split gain. Cause: the encoder had been trained
+   on the ranker's own training queries. Cross-fitted (out-of-fold) features fixed it, giving 0.8449.
+   [DESIGN §4](docs/DESIGN.md#4-the-leakage-bug-that-real-data-exposed)
+2. **One encoder can't do both jobs.** The re-ranking encoder added nothing to full-corpus retrieval: hybrid
+   Recall@100 0.455, equal to BM25. A separate encoder, trained on 6x more queries with in-batch negatives,
+   gave +0.039.
+3. **The from-scratch LambdaMART is verified.** On identical features it scores 0.8442 vs LightGBM's 0.8449
+   (p = 0.15, not significant). LightGBM is the production ranker; the custom one remains for the pairwise
+   inverse-propensity objective LightGBM doesn't expose.
+4. **Profiling beats guessing.** Catalog latency fell from 33.5 ms to 7.7 ms once profiling showed that
+   Arrow-backed pandas row access, not search, was the cost.
+5. **Honest negatives are reported.** Personalisation adds only +0.002 NDCG (sim). HNSW measured better
+   than the IVF index currently served. At K = 10 the fused list is below BM25 alone.
+
+## Status
+
+| Item | State | Evidence |
+|---|---|---|
+| Tests (44) and lint | passing | GitHub Actions `ci` on `dev/v2` |
+| Docker image | builds; container boots and serves search | CI `docker` job: build, start from an empty data dir, smoke-test `/v1/search`, UI and `/metrics` |
+| Model release `artifacts-v2` | not yet published | maintainer runs the `artifacts` workflow (DEPLOYMENT.md) |
+| Live demo (Hugging Face Spaces) | not yet deployed | needs the `HF_TOKEN` repository secret; CI then deploys automatically |
+
+## Run it
+
+```bash
+pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
+make test                     # 44 tests, ~2 min (builds a small simulated world)
+export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
+make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)
+```
+- Everything from raw data (needs the two ESCI parquet files): `make artifacts`, ~2 h on 2 vCPU.
+- Docker: `docker build -t quickrank . && docker run -p 7860:7860 quickrank`. With no artifacts present,
+  the container builds a small world on first start.
+- Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Repository map
+
+```
+quickrank/
+  esci/            real-data track: data prep (checksummed), ranking, retrieval, retrieval encoder, serving build
+  models/          PyTorch two-tower encoder
+  retrieval/       BM25F (catalog), vectorised BM25 (1M+ docs), FAISS/IVF, hybrid RRF
+  ranking/         features, LambdaMART (from scratch), propensity estimation, query classifier, metrics
+  text/            normalisation, SymSpell, query understanding
+  data/            dark-store world simulator and click model
+  serving/         FastAPI app, catalog engine, auth, cache (L1 + Redis), inventory stream, metrics, demo UI
+  engine.py        query → retrieval → features → model → business rules (shared offline/online)
+  pipeline.py      simulator: log, learn, train, register      evaluate.py   held-out simulator evaluation
+artifacts/         every report the numbers above come from (models are release assets)
+docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · figures/
+.github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy-hf
+```
+
+## Limitations
+
+- Stock, personalisation and position-bias effects come from simulated users. They validate the method,
+  not real-world effect sizes.
+- No pretrained language models were available in the build environment. The published ESCI leaders
+  (0.90+) use large pretrained transformers; a cross-encoder for the top 20 is the clear next step.
+- The demo runs a single worker with in-memory stock; SQLite is not durable across container restarts.
+  DESIGN §8 lists what changes for multiple workers and regions.
+
+Data: [Shopping Queries Dataset](https://github.com/amazon-science/esci-data) (Reddy et al., 2022), Apache-2.0.

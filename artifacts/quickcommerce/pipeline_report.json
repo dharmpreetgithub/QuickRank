@@ -1,0 +1,366 @@
+{
+  "config": {
+    "seed": 7,
+    "n_days": 30,
+    "sessions_per_day": 2800,
+    "random_frac": 0.05,
+    "repr_days": [
+      0,
+      9
+    ],
+    "train_days": [
+      10,
+      21
+    ],
+    "val_days": [
+      22,
+      23
+    ],
+    "test_days": [
+      24,
+      29
+    ],
+    "dense_dim": 96,
+    "ivf_nlist": 48,
+    "oracle_lists": 6000,
+    "ltr": {
+      "n_trees": 300,
+      "learning_rate": 0.1,
+      "max_depth": 6,
+      "min_samples_leaf": 60,
+      "subsample": 0.6,
+      "early_stopping": 40
+    }
+  },
+  "world": {
+    "products": 3355,
+    "stores": 24,
+    "users": 4000,
+    "sessions": 84000,
+    "product_types": 66,
+    "brands": 192
+  },
+  "two_tower": {
+    "pairs": 37786,
+    "loss_by_epoch": [
+      1.3761023438159297,
+      1.313252865558397,
+      1.2956587247921934,
+      1.2904038389778607
+    ]
+  },
+  "logs": {
+    "v0": {
+      "sessions": 28000,
+      "impressions": 467934,
+      "ctr": 0.08075070415913355,
+      "sessions_with_click": 0.8340690293017194,
+      "purchases_per_session": 0.6361428571428571,
+      "zero_result_rate": 0.15046428571428572
+    },
+    "v1": {
+      "sessions": 39200,
+      "impressions": 784000,
+      "ctr": 0.11083673469387754,
+      "sessions_with_click": 0.9259693877551021,
+      "purchases_per_session": 1.0321173469387754,
+      "zero_result_rate": 0.0
+    }
+  },
+  "propensity": {
+    "eta_hat": 0.9982217161953875,
+    "eta_true": 1.0,
+    "n_randomised_sessions": 2960,
+    "relative_ctr_by_position": [
+      1.0,
+      0.5184,
+      0.3588,
+      0.2502,
+      0.1972,
+      0.1663,
+      0.1415,
+      0.1251,
+      0.1097,
+      0.0889
+    ]
+  },
+  "ltr_data": {
+    "train_lists": 31102,
+    "train_rows": 622040,
+    "val_lists": 5196,
+    "features": 30
+  },
+  "training_seconds": {
+    "ltr_clicks_naive": 302.0961410999298,
+    "ltr_clicks_ipw": 165.28377199172974,
+    "ltr_clicks_ipw_no_personalization": 162.3714370727539,
+    "ltr_oracle_labels": 385.55930757522583
+  },
+  "models": {
+    "ltr_clicks_naive": {
+      "trees": 83,
+      "best_val_pair_loss": 0.4298288040977943,
+      "feature_importance_gain": [
+        [
+          "rrf",
+          0.7667
+        ],
+        [
+          "bm25_rank_inv",
+          0.0329
+        ],
+        [
+          "dense_cos",
+          0.0263
+        ],
+        [
+          "dense_rank_inv",
+          0.024
+        ],
+        [
+          "qclf_type_prob",
+          0.0194
+        ],
+        [
+          "qclf_cat_prob",
+          0.0154
+        ],
+        [
+          "bm25",
+          0.0132
+        ],
+        [
+          "coec_ctr",
+          0.0125
+        ],
+        [
+          "price_z_in_type",
+          0.0116
+        ],
+        [
+          "cvr",
+          0.0108
+        ],
+        [
+          "log_exp_exam",
+          0.01
+        ],
+        [
+          "log_price",
+          0.0085
+        ],
+        [
+          "cat_query_match",
+          0.0079
+        ],
+        [
+          "log_buys",
+          0.0065
+        ],
+        [
+          "u_nonveg_rate",
+          0.0056
+        ]
+      ]
+    },
+    "ltr_clicks_ipw": {
+      "trees": 30,
+      "best_val_pair_loss": 0.6332862894820399,
+      "feature_importance_gain": [
+        [
+          "rrf",
+          0.516
+        ],
+        [
+          "qclf_type_prob",
+          0.0797
+        ],
+        [
+          "dense_cos",
+          0.0508
+        ],
+        [
+          "qclf_cat_prob",
+          0.0334
+        ],
+        [
+          "bm25",
+          0.031
+        ],
+        [
+          "cvr",
+          0.0254
+        ],
+        [
+          "coec_ctr",
+          0.0244
+        ],
+        [
+          "log_exp_exam",
+          0.0238
+        ],
+        [
+          "dense_rank_inv",
+          0.0223
+        ],
+        [
+          "cat_query_match",
+          0.0202
+        ],
+        [
+          "brand_match",
+          0.0189
+        ],
+        [
+          "size_match",
+          0.0166
+        ],
+        [
+          "bm25_rank_inv",
+          0.0165
+        ],
+        [
+          "u_nonveg_rate",
+          0.0153
+        ],
+        [
+          "price_z_in_type",
+          0.0152
+        ]
+      ]
+    },
+    "ltr_clicks_ipw_no_personalization": {
+      "trees": 42,
+      "best_val_pair_loss": 0.6335115838948965,
+      "feature_importance_gain": [
+        [
+          "rrf",
+          0.5106
+        ],
+        [
+          "qclf_type_prob",
+          0.0851
+        ],
+        [
+          "dense_cos",
+          0.0545
+        ],
+        [
+          "coec_ctr",
+          0.0374
+        ],
+        [
+          "qclf_cat_prob",
+          0.0356
+        ],
+        [
+          "cvr",
+          0.0351
+        ],
+        [
+          "bm25",
+          0.0317
+        ],
+        [
+          "log_exp_exam",
+          0.0283
+        ],
+        [
+          "dense_rank_inv",
+          0.0224
+        ],
+        [
+          "price_z_in_type",
+          0.0208
+        ],
+        [
+          "brand_match",
+          0.0205
+        ],
+        [
+          "log_price",
+          0.0203
+        ],
+        [
+          "cat_query_match",
+          0.0191
+        ],
+        [
+          "size_match",
+          0.0182
+        ],
+        [
+          "bm25_rank_inv",
+          0.0168
+        ]
+      ]
+    },
+    "ltr_oracle_labels": {
+      "trees": 175,
+      "best_val_pair_loss": 0.09278348843680245,
+      "feature_importance_gain": [
+        [
+          "rrf",
+          0.326
+        ],
+        [
+          "qclf_type_prob",
+          0.1368
+        ],
+        [
+          "dense_cos",
+          0.0899
+        ],
+        [
+          "u_brand_buy_aff",
+          0.0583
+        ],
+        [
+          "bm25",
+          0.0468
+        ],
+        [
+          "cat_query_match",
+          0.0365
+        ],
+        [
+          "u_brand_click_aff",
+          0.034
+        ],
+        [
+          "qclf_cat_prob",
+          0.0313
+        ],
+        [
+          "u_history",
+          0.0261
+        ],
+        [
+          "u_nonveg_rate",
+          0.0229
+        ],
+        [
+          "n_query_tokens",
+          0.0208
+        ],
+        [
+          "bm25_rank_inv",
+          0.0195
+        ],
+        [
+          "size_match",
+          0.0156
+        ],
+        [
+          "dense_rank_inv",
+          0.0152
+        ],
+        [
+          "log_exp_exam",
+          0.0142
+        ]
+      ]
+    }
+  },
+  "pipeline_seconds": 1088.8531892299652
+}

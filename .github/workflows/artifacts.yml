@@ -1,0 +1,49 @@
+# Run manually by a repository maintainer (Actions -> artifacts -> Run workflow): rebuilds every model
+# and index from source data and publishes them as a GitHub Release. The deployed image downloads the
+# tarball at build time (Dockerfile ARTIFACTS_URL). Publishing a release is a human decision, so there
+# is deliberately no automatic trigger.
+name: artifacts
+on:
+  workflow_dispatch:
+    inputs:
+      tag: {description: "release tag", required: true, default: "artifacts-v2"}
+permissions: {contents: write}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0 || pip install torch==2.16.0
+          grep -v '^torch' requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt matplotlib==3.11.2
+      - name: Download ESCI (Apache-2.0) via GitHub LFS media (SHA-256 verified by make esci-data)
+        run: |
+          mkdir -p data/esci_raw
+          for f in examples products; do
+            curl -fsSL -o data/esci_raw/shopping_queries_dataset_$f.parquet \
+              https://media.githubusercontent.com/media/amazon-science/esci-data/main/shopping_queries_dataset/shopping_queries_dataset_$f.parquet
+          done
+      - run: make artifacts
+      - name: Package
+        run: |
+          # serving needs quickcommerce/ and catalog/; from esci/ only the reports (the UI shows them)
+          rm -rf artifacts/quickcommerce/sim
+          tar -C artifacts -czf quickrank-artifacts.tar.gz quickcommerce catalog esci/*.json esci/*.md
+          ls -la quickrank-artifacts.tar.gz      # must stay under GitHub's 2 GiB asset limit
+          ls -la quickrank-artifacts.tar.gz
+      - name: Keep the reports as a workflow artifact (for comparison with the committed ones)
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            artifacts/**/*.json
+            artifacts/**/*.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: "Model artifacts ${{ inputs.tag }}"
+          body: "Built by the artifacts workflow from commit ${{ github.sha }}. Reports: artifacts/*/ *_report.json."
+          files: quickrank-artifacts.tar.gz

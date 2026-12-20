@@ -1,0 +1,18 @@
+# Local production-like stack:   QR_JWT_SECRET=$(openssl rand -base64 48) docker compose up --build
+# Artifacts are read from ./artifacts (quickcommerce/ and catalog/, built by `make artifacts`). If quickcommerce/ is empty the
+# container builds a small simulated world on first start.
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s}
+  api:
+    build: .
+    depends_on: {redis: {condition: service_healthy}}
+    environment:
+      QR_JWT_SECRET: ${QR_JWT_SECRET:?set QR_JWT_SECRET to 32+ random characters}
+      QR_REDIS_URL: redis://redis:6379/0
+      PORT: "8000"
+    ports: ["8000:8000"]
+    volumes: ["./artifacts:/data"]

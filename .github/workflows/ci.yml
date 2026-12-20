@@ -1,0 +1,79 @@
+name: ci
+on:
+  push: {branches: [main, "dev/**"]}
+  pull_request:
+concurrency: {group: "ci-${{ github.ref }}", cancel-in-progress: true}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: sudo apt-get update && sudo apt-get install -y redis-server
+      - name: Install (CPU PyTorch)
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0 || pip install torch==2.16.0
+          grep -v '^torch' requirements.txt > /tmp/req.txt
+          pip install -r /tmp/req.txt pytest==9.1.1 httpx==0.29.0 ruff==0.16.9
+      - run: ruff check quickrank tests scripts
+      - run: python -m pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t quickrank:ci .
+      - name: Start container (bootstraps a small simulated world on first start)
+        run: |
+          docker run -d --name qr -p 7860:7860 quickrank:ci
+          for i in $(seq 1 90); do
+            if curl -fsS localhost:7860/readyz >/dev/null 2>&1; then echo "ready after $((i*5))s"; break; fi
+            sleep 5
+          done
+          docker logs qr | tail -20
+      - name: Smoke test the running container
+        run: |
+          curl -fsS localhost:7860/readyz
+          TOKEN=$(curl -fsS -X POST localhost:7860/v1/demo/token -H 'content-type: application/json' \
+                  -d '{"persona":"regular"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+          curl -fsS "localhost:7860/v1/search?q=doodh%201%20litre&store_id=3" -H "authorization: Bearer $TOKEN" \
+            | python3 -c 'import sys,json; b=json.load(sys.stdin); assert b["query_understanding"]["rewritten"]=="milk"; assert b["results"]; print(len(b["results"]), "results")'
+          curl -fsS localhost:7860/ | grep -q QuickRank
+          curl -fsS localhost:7860/metrics | grep -q http_requests_total
+      - if: always()
+        run: docker logs qr | tail -50 || true
+
+  # Mirrors the repository to a Hugging Face Space (Docker SDK) after tests and the container smoke test pass.
+  # Needs one repository secret, HF_TOKEN (a Hugging Face token with write access). The Space
+  # <hf-user>/quickrank is created on first run; set the variable HF_SPACE to use another name.
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [test, docker]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev/v2')
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Deploy to Hugging Face Spaces
+        env: {HF_TOKEN: "${{ secrets.HF_TOKEN }}", HF_SPACE: "${{ vars.HF_SPACE }}"}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "HF_TOKEN secret not set; skipping deployment"; exit 0; fi
+          USER=$(curl -fsS -H "Authorization: Bearer $HF_TOKEN" https://huggingface.co/api/whoami-v2 | python3 -c 'import sys,json;print(json.load(sys.stdin)["name"])')
+          SPACE=${HF_SPACE:-$USER/quickrank}
+          echo "deploying to $SPACE"
+          # create the Space if it does not exist (free CPU Basic hardware, Docker SDK, public)
+          curl -sS -X POST https://huggingface.co/api/repos/create -H "Authorization: Bearer $HF_TOKEN" \
+               -H "Content-Type: application/json" \
+               -d "{\"type\":\"space\",\"name\":\"${SPACE#*/}\",\"sdk\":\"docker\",\"private\":false}" || true
+          git config user.email "ci@users.noreply.github.com" && git config user.name "ci"
+          # one history-free commit without the PNG figures: HF rejects binary files anywhere in pushed history
+          git checkout -q --orphan space
+          cp deploy/huggingface/README.md README.md     # Space metadata header (sdk: docker, app_port)
+          git rm -r -q --cached docs/figures && rm -rf docs/figures
+          git add -A && git commit -q -m "QuickRank ${GITHUB_SHA::7} (source: github.com/${GITHUB_REPOSITORY})"
+          git push --force "https://$USER:${HF_TOKEN}@huggingface.co/spaces/${SPACE}" space:main
+          echo "### Deployed to https://huggingface.co/spaces/${SPACE}" >> $GITHUB_STEP_SUMMARY

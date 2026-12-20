@@ -1,0 +1,20 @@
+[project]
+name = "quickrank"
+version = "1.0.0"
+description = "Real-time, personalised, stock-aware product search and ranking for quick commerce"
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E731", "E741", "B008", "E702", "B905", "B023"]
+
+[tool.ruff.lint.per-file-ignores]
+"quickrank/data/catalog_spec.py" = ["E501"]
