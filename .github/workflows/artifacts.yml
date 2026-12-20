@@ -27,23 +27,21 @@ jobs:
               https://media.githubusercontent.com/media/amazon-science/esci-data/main/shopping_queries_dataset/shopping_queries_dataset_$f.parquet
           done
       - run: make artifacts
-      - name: Package
-        run: |
-          # serving needs quickcommerce/ and catalog/; from esci/ only the reports (the UI shows them)
-          rm -rf artifacts/quickcommerce/sim
-          tar -C artifacts -czf quickrank-artifacts.tar.gz quickcommerce catalog esci/*.json esci/*.md
-          ls -la quickrank-artifacts.tar.gz      # must stay under GitHub's 2 GiB asset limit
-          ls -la quickrank-artifacts.tar.gz
-      - name: Keep the reports as a workflow artifact (for comparison with the committed ones)
+      - name: Keep the reports as a workflow artifact (even if a later step fails)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reports
+          if-no-files-found: warn
           path: |
             artifacts/**/*.json
             artifacts/**/*.md
+      - name: Package
+        run: scripts/package_artifacts.sh artifacts quickrank-artifacts.tar.gz
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
           name: "Model artifacts ${{ inputs.tag }}"
           body: "Built by the artifacts workflow from commit ${{ github.sha }}. Reports: artifacts/*/ *_report.json."
           files: quickrank-artifacts.tar.gz
+          fail_on_unmatched_files: true
