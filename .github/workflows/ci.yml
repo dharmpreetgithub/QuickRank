@@ -23,67 +23,88 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     needs: test
-    timeout-minutes: 40
+    timeout-minutes: 60
+    permissions: {contents: read, packages: write}
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      full: ${{ steps.start.outputs.full }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build image
+      - name: Build image (bakes in the artifacts-v2 release when it exists)
         run: docker build -t quickrank:ci .
-      - name: Start container (bootstraps a small simulated world on first start)
+      - name: Start container
+        id: start
         run: |
           docker run -d --name qr -p 7860:7860 quickrank:ci
-          for i in $(seq 1 90); do
-            if curl -fsS localhost:7860/readyz >/dev/null 2>&1; then echo "ready after $((i*5))s"; break; fi
-            sleep 5
-          done
-          docker logs qr | tail -20
-      - name: Smoke test the running container
+          # the full image carries the 1.2M-product ESCI catalog; without the release it bootstraps a small world
+          if docker run --rm --entrypoint test quickrank:ci -f /data/catalog/faiss_ivf.index; then
+            echo "full=true" >> $GITHUB_OUTPUT; else echo "full=false" >> $GITHUB_OUTPUT; fi
+      - name: Smoke test the running container (search, stock-aware ranking, catalog, UI, metrics)
         run: |
-          curl -fsS localhost:7860/readyz
-          TOKEN=$(curl -fsS -X POST localhost:7860/v1/demo/token -H 'content-type: application/json' \
-                  -d '{"persona":"regular"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
-          curl -fsS "localhost:7860/v1/search?q=doodh%201%20litre&store_id=3" -H "authorization: Bearer $TOKEN" \
-            | python3 -c 'import sys,json; b=json.load(sys.stdin); assert b["query_understanding"]["rewritten"]=="milk"; assert b["results"]; print(len(b["results"]), "results")'
-          curl -fsS localhost:7860/ | grep -q QuickRank
-          curl -fsS localhost:7860/metrics | grep -q http_requests_total
+          FLAGS=""; [ "${{ steps.start.outputs.full }}" = true ] && FLAGS="--expect-catalog --min-catalog 1000000"
+          python3 scripts/smoke_test.py http://localhost:7860 --wait 450 $FLAGS
+      - name: Restart the container and test again
+        run: |
+          docker restart qr
+          FLAGS=""; [ "${{ steps.start.outputs.full }}" = true ] && FLAGS="--expect-catalog --min-catalog 1000000"
+          python3 scripts/smoke_test.py http://localhost:7860 --wait 450 $FLAGS
       - if: always()
-        run: docker logs qr | tail -50 || true
+        run: docker logs qr 2>&1 | tail -40 || true
+      - name: Push the tested image to GitHub Container Registry (main only)
+        id: push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/quickrank:${GITHUB_SHA::7}
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag quickrank:ci "$IMAGE" && docker push -q "$IMAGE"
+          docker tag quickrank:ci "${IMAGE%:*}:latest" && docker push -q "${IMAGE%:*}:latest"
+          echo "image=$IMAGE" >> $GITHUB_OUTPUT
 
-  # Mirrors the repository to a Hugging Face Space (Docker SDK) after tests and the container smoke test pass.
-  # Needs one repository secret, HF_TOKEN (a Hugging Face token with write access). The Space
-  # <hf-user>/quickrank is created on first run; set the variable HF_SPACE to use another name.
+  # Azure Container Apps on an Azure for Students subscription (see docs/DEPLOYMENT.md).
+  # Signs in with OpenID Connect: the three AZURE_* secrets are identifiers, not passwords.
+  # Refuses to create anything unless the subscription is Azure for Students with its spending limit on.
   deploy:
     runs-on: ubuntu-latest
-    needs: [test, docker]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev/v2')
+    needs: docker
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    permissions: {contents: read, id-token: write}
+    env:
+      IMAGE: ${{ needs.docker.outputs.image }}
+      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' }}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - name: Deploy to Hugging Face Spaces
-        env: {HF_TOKEN: "${{ secrets.HF_TOKEN }}", HF_SPACE: "${{ vars.HF_SPACE }}"}
+      - name: Preconditions
+        id: pre
         run: |
-          if [ -z "$HF_TOKEN" ]; then echo "HF_TOKEN secret not set; skipping deployment"; exit 0; fi
-          USER=$(curl -fsS -H "Authorization: Bearer $HF_TOKEN" https://huggingface.co/api/whoami-v2 | python3 -c 'import sys,json;print(json.load(sys.stdin)["name"])')
-          SPACE=${HF_SPACE:-$USER/quickrank}
-          echo "deploying to $SPACE"
-          # Docker Space on cpu-basic hardware. Since mid-2026 Hugging Face only allows this for
-          # PRO/Team/Enterprise accounts; a free account gets HTTP 402. Detect that and skip with a
-          # visible warning instead of failing the build, since it is an account plan, not a code fault.
-          if ! curl -sSf -o /dev/null -H "Authorization: Bearer $HF_TOKEN" "https://huggingface.co/api/spaces/$SPACE"; then
-            CODE=$(curl -sS -o /tmp/create.json -w '%{http_code}' -X POST https://huggingface.co/api/repos/create \
-                 -H "Authorization: Bearer $HF_TOKEN" -H "Content-Type: application/json" \
-                 -d "{\"type\":\"space\",\"name\":\"${SPACE#*/}\",\"sdk\":\"docker\",\"private\":false}")
-            if [ "$CODE" = 402 ] || grep -q "requires a PRO subscription" /tmp/create.json; then
-              echo "::warning::Not deployed: Hugging Face requires a PRO subscription for Docker Spaces on cpu-basic (HTTP $CODE)."
-              echo "### Not deployed: Hugging Face requires PRO for Docker Spaces" >> $GITHUB_STEP_SUMMARY
-              exit 0
+          go=true
+          if [ "$HAS_AZURE" != true ]; then
+            echo "::warning::Not deployed: AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID secrets are not all set."; go=false
+          elif [ "${{ needs.docker.outputs.full }}" != true ]; then
+            echo "::warning::Not deployed: the image has no ESCI catalog (release artifacts-v2 not published yet)."; go=false
+          else
+            # Azure pulls anonymously, so the GHCR package must be public
+            REPO=${IMAGE#ghcr.io/}; REPO=${REPO%:*}
+            T=$(curl -fsS "https://ghcr.io/token?scope=repository:$REPO:pull" | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+            CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" \
+                   -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json" \
+                   "https://ghcr.io/v2/$REPO/manifests/${IMAGE##*:}")
+            if [ "$CODE" != 200 ]; then
+              echo "::warning::Not deployed: package $REPO is not public (anonymous pull HTTP $CODE). Make it public under the package settings."; go=false
             fi
-            [ "$CODE" -lt 300 ] || { echo "::error::Space creation failed (HTTP $CODE)"; cat /tmp/create.json; exit 1; }
           fi
-          git config user.email "ci@users.noreply.github.com" && git config user.name "ci"
-          # one history-free commit without the PNG figures: HF rejects binary files anywhere in pushed history
-          git checkout -q --orphan space
-          cp deploy/huggingface/README.md README.md     # Space metadata header (sdk: docker, app_port)
-          git rm -r -q --cached docs/figures && rm -rf docs/figures
-          git add -A && git commit -q -m "QuickRank ${GITHUB_SHA::7} (source: github.com/${GITHUB_REPOSITORY})"
-          git push --force "https://$USER:${HF_TOKEN}@huggingface.co/spaces/${SPACE}" space:main
-          echo "### Deployed to https://huggingface.co/spaces/${SPACE}" >> $GITHUB_STEP_SUMMARY
+          echo "go=$go" >> $GITHUB_OUTPUT
+      - if: steps.pre.outputs.go == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy to Azure Container Apps
+        id: az
+        if: steps.pre.outputs.go == 'true'
+        env: {SUB: "${{ secrets.AZURE_SUBSCRIPTION_ID }}"}
+        run: bash deploy/azure/deploy.sh
+      - name: Test the public deployment end to end
+        if: steps.pre.outputs.go == 'true'
+        run: python3 scripts/smoke_test.py "${{ steps.az.outputs.url }}" --expect-catalog --min-catalog 1000000 --wait 600

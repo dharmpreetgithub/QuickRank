@@ -115,7 +115,7 @@ quickrank/
   pipeline.py      simulator: log, learn, train, register      evaluate.py   held-out simulator evaluation
 artifacts/         every report the numbers above come from (models are release assets)
 docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · figures/
-.github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy (Hugging Face, skipped: PRO required)
+.github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy (Azure Container Apps)
 ```
 
 ## Limitations

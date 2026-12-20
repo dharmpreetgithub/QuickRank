@@ -101,7 +101,9 @@ class CatalogEngine:
         bm25 = joblib.load(d / "bm25.joblib")
         bm25._Wc = bm25.W.tocsc()          # column-major copy for corpus search, built once at load
         index = faiss.read_index(str(d / "faiss_ivf.index"))
-        pvec = np.load(d / "rerank_product_vectors_f16.npy", mmap_mode="r")
+        # read fully into RAM (311 MB): memory-mapping it made the first ~30 queries after a cold start pay
+        # random disk reads in the re-rank stage (median 375 ms over the first 10, vs 6 ms once warm)
+        pvec = np.load(d / "rerank_product_vectors_f16.npy")
         ret = TwoTowerEncoder.load(d / "retrieval_two_tower.pt", threads=threads)
         enc = TwoTowerEncoder.load(d / "two_tower.pt", threads=threads)
         ranker = lgb.Booster(model_file=str(d / "serving_ranker.txt"))

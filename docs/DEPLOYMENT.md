@@ -12,10 +12,12 @@
 ## How a deployment is built
 
 ```
-git push main ─► ci.yml: lint → tests → docker build → container smoke test → deploy (when its secrets exist)
 artifacts.yml (manual) ─► download ESCI, train everything, evaluate ─► GitHub Release artifacts-v2
-container start ─► entrypoint downloads the release tarball (ARTIFACTS_URL) and loads both engines
-                 └─ no release reachable? it builds a small simulated world instead
+git push main ─► ci.yml
+   test    lint + 44 tests
+   docker  build (bakes in the release) → smoke test → restart → smoke test → push to ghcr.io (main only)
+   deploy  Azure login (OIDC) → offer/spending-limit guard → create or update the Container App
+           → the same smoke test against the public URL
 ```
 
 The image never trains models. Artifacts are versioned release assets, so a deployment is reproducible
@@ -44,10 +46,22 @@ and the monthly free grant of 180,000 vCPU-seconds and 360,000 GiB-seconds:
 
 ## One-time setup (account owner)
 
-The steps are in the project report: Azure for Students sign-up, one resource group, one app registration
-with a GitHub federated credential, and three repository secrets (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
-`AZURE_SUBSCRIPTION_ID`). The model release is published by running **Actions → artifacts → Run workflow**
-(tag `artifacts-v2`); it takes a few hours on a GitHub runner.
+1. Sign up for **Azure for Students** (azure.microsoft.com/free/students) with a personal Microsoft account,
+   verifying student status with the university email. No card is requested.
+2. Create the resource group `quickrank-rg` (Central India) and register the `Microsoft.App` resource provider
+   on the subscription (Subscriptions → Resource providers).
+3. App registrations → New registration `quickrank-github-deploy`. Under Certificates & secrets →
+   Federated credentials, add a *GitHub Actions deploying Azure resources* credential for
+   `dharmpreetgithub/QuickRank`, branch `main`. No client secret is created.
+4. On `quickrank-rg` → Access control (IAM), give that app the **Contributor** role (resource group scope only).
+5. Optional: a $10 monthly budget with e-mail alerts (Cost Management → Budgets).
+6. Repository secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
+7. After the first push to `main`, make the container package public (GitHub → Packages → quickrank →
+   Package settings → Change visibility → Public); Azure pulls it anonymously. The deploy job checks this
+   and says so if it is still private.
+
+The model release is published by running **Actions → artifacts → Run workflow** (tag `artifacts-v2`); it
+takes a few hours on a GitHub runner.
 
 Nothing in this setup can cost money. The JWT secret is generated per process when `QR_JWT_SECRET` is unset.
 That is acceptable for the public demo, whose tokens are short-lived and scoped. For any non-demo use, set
@@ -78,11 +92,15 @@ docker compose up --build            # API + Redis, artifacts mounted from ./art
 
 ## Operating notes
 
-- **Memory.** The simulator engine uses ~300 MB. The catalog engine is dominated by the FAISS IVF index
+- **Memory.** Peak RSS with both engines is 3.68 GB (measured locally after 60 catalog queries); the
+  container gets 5 GiB. The simulator engine uses ~300 MB. The catalog engine is dominated by the FAISS IVF index
   (1.2M × 128 float32 ≈ 620 MB), the BM25 matrices, and the encoder's hashed embedding table.
   `retrieval_report.json` records peak RSS.
-- **Cold start.** Loading the catalog takes tens of seconds. `/readyz` stays 503 until it finishes, and the
-  Docker healthcheck has a 300 s start period.
+- **Cold start.** Loading both engines took 8 s locally. On Azure, a request that arrives while the app is
+  scaled to zero waits for the image pull plus that load, so the first visit after an idle period is slow;
+  later requests are not. The re-rank vectors are read fully into RAM at load, because memory-mapping them
+  made the first ~30 queries after a start pay disk reads (median re-rank 375 ms vs 3.4 ms). `/readyz` stays
+  503 until loading finishes.
 - **Single worker.** Each uvicorn worker holds its own indexes and its own in-memory stock. Multi-worker
   needs inventory fan-out through a log (see DESIGN.md, scaling out).
 - **State.** Demo stock edits are in memory and reset on restart. The SQLite file lives in the container's
