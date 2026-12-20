@@ -7,6 +7,9 @@
 #   3. ARTIFACTS_URL empty + QR_BOOTSTRAP=quick: a small simulated world is built on first start (~2 min),
 #      so the container always comes up with a working demo even with no release published.
 FROM python:3.13-slim AS runtime
+# links the GHCR package to this repository (required for the workflow token to create and publish it)
+LABEL org.opencontainers.image.source="https://github.com/dharmpreetgithub/QuickRank" \
+      org.opencontainers.image.description="QuickRank: stock-aware product search (FastAPI, LightGBM, FAISS)"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 QR_ARTIFACTS=/data/quickcommerce QR_CATALOG_ARTIFACTS=/data/catalog
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 curl ca-certificates \
