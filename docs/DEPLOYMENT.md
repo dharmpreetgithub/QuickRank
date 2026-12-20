@@ -61,7 +61,9 @@ and the monthly free grant of 180,000 vCPU-seconds and 360,000 GiB-seconds:
    and says so if it is still private.
 
 The model release is published by running **Actions → artifacts → Run workflow** (tag `artifacts-v2`); it
-takes a few hours on a GitHub runner.
+takes about 1 h 40 min on a GitHub runner. `artifacts-v2` was published this way on 20 Dec 2026 (run 50617717679,
+1,318,098,891 bytes, sha256 `42f05385d26eaacaa39de857811182355c49d482fa92e351abeac7bbe71cb803`); the public
+download was verified against that checksum.
 
 Nothing in this setup can cost money. The JWT secret is generated per process when `QR_JWT_SECRET` is unset.
 That is acceptable for the public demo, whose tokens are short-lived and scoped. For any non-demo use, set
