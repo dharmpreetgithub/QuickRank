@@ -1,42 +1,57 @@
 # Deployment
 
-## Target: Hugging Face Spaces (Docker)
+## Target
 
 | Option | Free tier fit | Verdict |
 |---|---|---|
-| Hugging Face Spaces, Docker SDK | 2 vCPU, 16 GB RAM, public URL, builds from a Dockerfile | **chosen**: the real-catalog index needs ~3 GB RAM |
-| Render free web service | 512 MB RAM, sleeps when idle | too little memory for the 1.2M-product index; fine for the simulator-only demo |
-| Fly.io / Railway | need a payment card | not used (no spending without approval) |
-| Kubernetes / ECS | not free | the design notes for scaling out are in DESIGN.md |
+| Hugging Face Spaces, Docker SDK | 2 vCPU, 16 GB RAM | **not available**: since mid-2026 a free account gets HTTP 402 "hosting Gradio and Docker Spaces on free cpu-basic requires a PRO subscription" (verified by our CI deploy job on 20 Dec 2026 for account `chaos-claude-2preet1`). Static Spaces are still free but cannot run Python. |
+| Render / Railway / Koyeb free | 512 MB RAM, sleep when idle | too little memory: the service peaks at ~3.5 GB RSS with the 1.2M-product catalog |
+| Azure Container Apps on **Azure for Students** | consumption plan up to 4 vCPU / 8 GiB; $100 credit, no payment card, subscription is disabled (not billed) when the credit runs out | **chosen**, pending the account owner's sign-up |
+| Oracle Cloud Always Free, Fly.io, Cloud Run | need a payment card at sign-up | not used (no spending risk without approval) |
 
 ## How a deployment is built
 
 ```
-git push main ─► ci.yml: lint → tests → docker build → container smoke test
-                      └─(success)─► deploy-hf.yml: mirror the repo to the Space
-artifacts.yml (manual) ─► download ESCI, train everything, evaluate ─► GitHub Release tarball
-Space build ─► Dockerfile downloads the Release tarball (ARTIFACTS_URL)
-             └─ no release yet? the entrypoint builds a small simulated world on first start
+git push main ─► ci.yml: lint → tests → docker build → container smoke test → deploy (when its secrets exist)
+artifacts.yml (manual) ─► download ESCI, train everything, evaluate ─► GitHub Release artifacts-v2
+container start ─► entrypoint downloads the release tarball (ARTIFACTS_URL) and loads both engines
+                 └─ no release reachable? it builds a small simulated world instead
 ```
 
 The image never trains models. Artifacts are versioned release assets, so a deployment is reproducible
 from a commit plus a release tag, and builds stay fast.
 
+## Azure plan and cost bounds
+
+Not deployed yet. The planned shape, chosen so that it fits the $100 student credit:
+
+- Azure Container Apps, consumption plan, one app with **2.5 vCPU / 5 GiB**, **min replicas 0, max replicas 1**.
+  Scale-to-zero means nothing is billed while nobody is using it; max 1 replica caps the burn rate.
+- Image from GitHub Container Registry (public, free), so no Azure Container Registry.
+- No Log Analytics workspace (`logs-destination none`), so no log ingestion charges.
+- GitHub Actions signs in with OpenID Connect (a federated credential), so no client secret is stored anywhere.
+- The deploy job refuses to create anything unless the subscription reports the Azure for Students offer
+  with its spending limit on.
+
+Estimate, using the published consumption price of $0.000024 per vCPU-second and $0.000003 per GiB-second
+and the monthly free grant of 180,000 vCPU-seconds and 360,000 GiB-seconds:
+
+| Usage per month | Active hours | Estimated cost |
+|---|---|---|
+| Demo traffic (tens of visits) | up to 20 | $0 (inside the free grant) |
+| Heavy demo use | 100 | about $22 |
+| Worst case: kept busy 24/7 | 744 | about $195; the credit would run out in about two weeks and Azure disables the subscription instead of billing |
+
 ## One-time setup (account owner)
 
-1. Create a Hugging Face account and a **new Space**: SDK **Docker**, hardware **CPU basic (free)**, public.
-2. Create a Hugging Face **access token** with write permission (Settings → Access Tokens).
-3. In the GitHub repo, under Settings → Secrets and variables → Actions:
-   - add the secret `HF_TOKEN` with that token,
-   - add the variable `HF_SPACE` set to `<hf-username>/<space-name>`.
-4. Run the **artifacts** workflow once (Actions → artifacts → Run workflow, tag `artifacts-v2`). It takes
-   about an hour on a GitHub runner and publishes `quickrank-artifacts.tar.gz`.
-5. Push to `main`, or run **deploy-hf** manually. The Space builds and starts at
-   `https://<hf-username>-<space-name>.hf.space`.
+The steps are in the project report: Azure for Students sign-up, one resource group, one app registration
+with a GitHub federated credential, and three repository secrets (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`). The model release is published by running **Actions → artifacts → Run workflow**
+(tag `artifacts-v2`); it takes a few hours on a GitHub runner.
 
-Nothing in this setup costs money. The JWT secret is generated per process when `QR_JWT_SECRET` is unset.
+Nothing in this setup can cost money. The JWT secret is generated per process when `QR_JWT_SECRET` is unset.
 That is acceptable for the public demo, whose tokens are short-lived and scoped. For any non-demo use, set
-it as a Space secret.
+it as a secret.
 
 ## Configuration
 
@@ -50,7 +65,7 @@ it as a Space secret.
 | `QR_RATE_PER_S` / `QR_RATE_BURST` | 20 / 40 | token bucket per JWT subject |
 | `QR_DEMO` | 1 | enables `/v1/demo/*` |
 | `QR_BOOTSTRAP` | quick | build a small world on first start if no artifacts are present |
-| `PORT` | 7860 | listen port (the Spaces convention) |
+| `PORT` | 7860 | listen port |
 
 ## Local
 
@@ -71,5 +86,5 @@ docker compose up --build            # API + Redis, artifacts mounted from ./art
 - **Single worker.** Each uvicorn worker holds its own indexes and its own in-memory stock. Multi-worker
   needs inventory fan-out through a log (see DESIGN.md, scaling out).
 - **State.** Demo stock edits are in memory and reset on restart. The SQLite file lives in the container's
-  writable layer, so it is not durable across Space restarts. That is acceptable for a demo; production
+  writable layer, so it is not durable across container restarts. That is acceptable for a demo; production
   would use Postgres.

@@ -80,10 +80,10 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (44) and lint | passing | GitHub Actions `ci` on `dev/v2` |
+| Tests (44) and lint | passing | GitHub Actions `ci` on `main` and `dev/v2` |
 | Docker image | builds; container boots and serves search | CI `docker` job: build, start from an empty data dir, smoke-test `/v1/search`, UI and `/metrics` |
-| Model release `artifacts-v2` | not yet published | maintainer runs the `artifacts` workflow (DEPLOYMENT.md) |
-| Live demo (Hugging Face Spaces) | not yet deployed | needs the `HF_TOKEN` repository secret; CI then deploys automatically |
+| Model release `artifacts-v2` | being rebuilt | `artifacts` workflow running from `main` |
+| Live demo | not yet deployed | Hugging Face now requires PRO for Docker Spaces (HTTP 402); moving to Azure Container Apps on Azure for Students (DEPLOYMENT.md) |
 
 ## Run it
 
@@ -115,7 +115,7 @@ quickrank/
   pipeline.py      simulator: log, learn, train, register      evaluate.py   held-out simulator evaluation
 artifacts/         every report the numbers above come from (models are release assets)
 docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · figures/
-.github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy-hf
+.github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy (Hugging Face, skipped: PRO required)
 ```
 
 ## Limitations
