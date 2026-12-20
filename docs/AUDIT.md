@@ -44,7 +44,7 @@ No secrets are in the repository, and `.gitignore` excludes data and model binar
 
 | # | Finding | Fix | Result |
 |---|---|---|---|
-| V1 | Stacking leakage from the encoder trained on the ranker's own queries | 3-fold cross-fitting | 0.8218 → 0.8449 NDCG |
+| V1 | Stacking leakage from the encoder trained on the ranker's own queries | 3-fold cross-fitting | 0.8227 → 0.8448 NDCG (released build) |
 | V2 | The same leak would have reached the deployed ranker | serving ranker trained on persisted out-of-fold scores | `build_serving.py` asserts full coverage |
 | V3 | Retrieval-encoder data could include test queries | every test and val query removed by id and by text (1 text overlap found) | `retrieval_encoder_report.json` |
 | V4 | Encoder overfitting after epoch 1 | best-epoch restore on validation | reports list per-epoch validation |

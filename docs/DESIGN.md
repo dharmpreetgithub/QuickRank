@@ -60,8 +60,8 @@ two folds. Validation, test and serving use the encoder trained on all training 
 
 | | Test NDCG |
 |---|---|
-| in-sample dense features (leaky) | 0.8218 |
-| cross-fitted dense features | **0.8449** (+0.023, p < 0.001) |
+| in-sample dense features (leaky) | 0.8227 |
+| cross-fitted dense features | **0.8448** (+0.022, p < 0.001) |
 | no dense features | 0.8383 |
 
 The same rule applies to the deployed ranker: `build_serving.py` trains on the persisted out-of-fold scores.

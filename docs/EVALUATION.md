@@ -7,9 +7,16 @@ Results fall into three kinds, which are never mixed:
 |---|---|---|
 | **Real data** | Amazon ESCI (US), human relevance labels | `artifacts/esci/`, `artifacts/catalog/` |
 | **Simulated** | seeded dark-store world with a position-based click model | `artifacts/quickcommerce/` |
-| **System performance** | measured on this repo's 2-vCPU build machine | `artifacts/benchmark.json` |
+| **System performance** | HTTP benchmark on the 2-vCPU development machine; retrieval latencies in the reports were measured on the GitHub-hosted runner that built the release | `artifacts/benchmark.json`, `artifacts/esci/` |
 
 There are no production results: QuickRank has not served real users.
+
+**Which build these numbers describe.** The reports in `artifacts/` are the ones shipped inside the
+`artifacts-v2` release (built by the `artifacts` workflow, run 50617717679, from commit 269312e), so they
+describe exactly the models a deployment serves. Training is multi-threaded and not bit-for-bit
+reproducible. Compared with the earlier local build these reports replaced, the simulator results are
+identical, retrieval recall agrees to the fourth decimal, and ranking NDCG moves by at most 0.001 (for
+example LightGBM 0.8449 → 0.8448), well inside the confidence intervals.
 
 ## 1. Re-ranking real search results (ESCI Task 1)
 
@@ -27,20 +34,20 @@ are 95% bootstrap intervals over queries.
 | BM25, title | 0.8210 (0.8180-0.8238) | 0.6958 | 0.7559 | 0.5466 | 0.6628 |
 | BM25, all fields | 0.8243 (0.8211-0.8272) | 0.7010 | 0.7574 | 0.5548 | 0.6664 |
 | RRF: BM25 + two-tower | 0.8232 (0.8203-0.8262) | 0.7024 | 0.7575 | 0.5527 | 0.6708 |
-| LightGBM, *leaky* in-sample dense features | 0.8218 (0.8187-0.8246) | 0.7003 | 0.7544 | 0.5520 | 0.6653 |
+| LightGBM, *leaky* in-sample dense features | 0.8227 (0.8196-0.8256) | 0.7016 | 0.7558 | 0.5521 | 0.6658 |
 | LightGBM, no dense features | 0.8383 (0.8352-0.8412) | 0.7240 | 0.7865 | 0.5749 | 0.6857 |
-| from-scratch LambdaMART, same features | 0.8442 (0.8412-0.8470) | 0.7347 | 0.7957 | 0.5866 | 0.6943 |
-| **LightGBM LambdaMART, cross-fitted features** | **0.8449 (0.8421-0.8475)** | **0.7356** | **0.7966** | **0.5872** | **0.6943** |
+| from-scratch LambdaMART, same features | 0.8442 (0.8414-0.8470) | 0.7346 | 0.7959 | 0.5867 | 0.6932 |
+| **LightGBM LambdaMART, cross-fitted features** | **0.8448 (0.8419-0.8474)** | **0.7359** | **0.7971** | **0.5863** | **0.6951** |
 
 Paired bootstrap against the best model (official NDCG):
 
 | Comparison | Delta | 95% CI | p | Reading |
 |---|---|---|---|---|
-| vs BM25 title | +0.0239 | +0.0218 to +0.0260 | <0.001 | learned ranking beats the strongest single signal |
-| vs leaky dense features | +0.0231 | +0.0210 to +0.0252 | <0.001 | cross-fitting fixes stacking leakage (DESIGN §4) |
-| vs no dense features | +0.0066 | +0.0051 to +0.0082 | <0.001 | the two-tower adds signal once it stops leaking |
-| vs no list-context features | +0.0013 | +0.0003 to +0.0025 | 0.024 | small; kept, cheap to compute |
-| vs from-scratch LambdaMART | +0.0007 | -0.0003 to +0.0016 | 0.148 | **not significant**: the hand-written implementation matches LightGBM |
+| vs BM25 title | +0.0238 | +0.0216 to +0.0258 | <0.001 | learned ranking beats the strongest single signal |
+| vs leaky dense features | +0.0221 | +0.0199 to +0.0241 | <0.001 | cross-fitting fixes stacking leakage (DESIGN §4) |
+| vs no dense features | +0.0065 | +0.0050 to +0.0081 | <0.001 | the two-tower adds signal once it stops leaking |
+| vs no list-context features | +0.0023 | +0.0011 to +0.0035 | 0.001 | small; kept, cheap to compute |
+| vs from-scratch LambdaMART | +0.0006 | -0.0005 to +0.0015 | 0.268 | **not significant**: the hand-written implementation matches LightGBM |
 
 Context. The ESCI paper reports 0.83 for its baseline (a fine-tuned MS MARCO cross-encoder). The KDD Cup
 2022 winner reports 0.9043, with a multilingual ensemble of large pretrained transformers scored on the
@@ -48,37 +55,38 @@ competition leaderboard. Metric implementations can differ slightly between code
 reference points, not a head-to-head comparison. Nothing here uses pretrained language models.
 
 **Deployable ranker.** The served model uses only features the deployed index can compute (title, brand,
-colour, embeddings; no bullets or descriptions): 10 features and 108 trees. Its test NDCG is **0.8377
-(0.8347-0.8404)**, NDCG@10 0.7234 and MRR@10 0.7846 (`artifacts/catalog/serving_report.json`).
+colour, embeddings; no bullets or descriptions): 10 features and 171 trees. Its test NDCG is **0.8379
+(0.8349-0.8406)**, NDCG@10 0.7237 and MRR@10 0.7848 (`artifacts/catalog/serving_report.json`).
 
 ## 2. Finding candidates in 1.2M products (full-corpus retrieval)
 
 All 1,215,854 US products; 8,955 test queries; 8.9 judged Exact products per query on average. Recall@K is
 the share of a query's judged Exact products found in the top K. Unjudged relevant products also exist,
-so these numbers are conservative. Latency is per query, single-threaded search, on 2 vCPU.
+so these numbers are conservative. Latency is per query, single-threaded search, measured on the GitHub-hosted
+runner that built the release (slower and noisier than a dedicated machine; compare rows, not absolutes).
 
 ![ESCI retrieval](figures/esci_retrieval.png)
 
 | Retriever | Recall@10 | Recall@100 (95% CI) | Recall@1000 | p50 | p99 |
 |---|---|---|---|---|---|
-| BM25 (title + brand + colour) | 0.2292 | 0.4554 (0.4480-0.4626) | 0.6615 | 2.91 ms | 5.91 ms |
-| dense, re-ranking encoder, exact | 0.0829 | 0.2420 (0.2360-0.2480) | 0.5182 | 45.8 ms | 51.3 ms |
-| dense, **retrieval encoder**, exact | 0.1294 | 0.3626 (0.3550-0.3694) | 0.6667 | 39.0 ms | 43.6 ms |
-| dense, retrieval encoder, IVF nprobe 32 | 0.1214 | 0.3379 (0.3312-0.3445) | 0.6105 | 0.60 ms | 0.81 ms |
-| dense, retrieval encoder, HNSW ef 256 | 0.1280 | 0.3593 (0.3520-0.3658) | 0.6564 | 0.67 ms | 1.10 ms |
-| **hybrid RRF: BM25 + IVF nprobe 32** (served) | 0.2005 | **0.4945 (0.4873-0.5013)** | **0.7476** | 3.90 ms | 6.88 ms |
+| BM25 (title + brand + colour) | 0.2292 | 0.4554 (0.4480-0.4626) | 0.6615 | 4.03 ms | 13.84 ms |
+| dense, re-ranking encoder, exact | 0.0829 | 0.2420 (0.2360-0.2480) | 0.5182 | 66.0 ms | 71.7 ms |
+| dense, **retrieval encoder**, exact | 0.1294 | 0.3626 (0.3550-0.3694) | 0.6667 | 66.4 ms | 72.2 ms |
+| dense, retrieval encoder, IVF nprobe 32 | 0.1213 | 0.3378 (0.3310-0.3446) | 0.6103 | 0.42 ms | 0.62 ms |
+| dense, retrieval encoder, HNSW ef 256 | 0.1281 | 0.3593 (0.3521-0.3658) | 0.6565 | 0.66 ms | 1.13 ms |
+| **hybrid RRF: BM25 + IVF nprobe 32** (served) | 0.2004 | **0.4945 (0.4873-0.5014)** | **0.7476** | 5.05 ms | 15.55 ms |
 
 - **The second encoder is justified.** With the re-ranking encoder, hybrid Recall@100 is 0.4552, no better
   than BM25. With the dedicated retrieval encoder, hybrid beats BM25 by **+0.0391** (95% CI +0.0352 to
-  +0.0425, p < 0.001), and Recall@1000 rises from 0.6615 to 0.7476.
+  +0.0426, p < 0.001), and Recall@1000 rises from 0.6615 to 0.7476.
 - **BM25 is still the strongest single retriever** at K = 100. Dense retrieval helps most at depth. At
-  K = 10 the fused list is below BM25 alone (0.2005 vs 0.2292), but the ranker re-orders the top 100, so
+  K = 10 the fused list is below BM25 alone (0.2004 vs 0.2292), but the ranker re-orders the top 100, so
   depth recall is the right target for this stage.
 - **ANN accuracy.** Top-100 overlap with exact search is 77.2% at IVF nprobe 8, 89.8% at nprobe 32 and 96.7%
   at nprobe 128. HNSW gives 82.2% at ef 64 and 95.1% at ef 256.
 - **IVF vs HNSW, honestly.** HNSW at ef 256 retrieves more than the served IVF at nprobe 32 (dense Recall@100
-  0.3593 vs 0.3379) for about the same latency (0.67 vs 0.60 ms p50). IVF is served because it built 4.6x
-  faster (20 s vs 92 s for 1.2M vectors), so rebuilding the index on every catalog refresh stays cheap, and
+  0.3593 vs 0.3378) for slightly more latency (0.66 vs 0.42 ms p50). IVF is served because it built 5.0x
+  faster (20 s vs 98 s for 1.2M vectors), so rebuilding the index on every catalog refresh stays cheap, and
   its accuracy can be tuned per request through `nprobe`. Switching the served index to HNSW is a measured,
   open improvement, not a settled trade-off.
 
@@ -90,12 +98,13 @@ The comparison is what matters.
 
 | | NDCG@10 (95% CI) | judged Exact in top 10 |
 |---|---|---|
-| retrieval order (RRF) | 0.1961 | 0.2016 |
-| + LightGBM re-ranking | **0.2373** (0.2255-0.2499) | 0.2409 |
-| difference | **+0.0411** (+0.0325 to +0.0498), p < 0.001 | |
+| retrieval order (RRF) | 0.1961 (0.1854-0.2065) | 0.2018 |
+| + LightGBM re-ranking | **0.2357** (0.2237-0.2479) | 0.2383 |
+| difference | **+0.0396** (+0.0311 to +0.0486), p < 0.001 | |
 
-The evaluated bundle is the deployed one, with float16 encoder weights. Quality is identical to float32
-(0.2373 vs 0.2373).
+The evaluated bundle is the deployed one, with float16 encoder weights. (An earlier build compared float16
+with float32 weights and found identical NDCG@10.) End-to-end latency on the build runner: p50 9.9 ms,
+p99 30.5 ms.
 
 ## 4. Stock, position bias, personalisation (simulated)
 

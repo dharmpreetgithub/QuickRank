@@ -46,7 +46,7 @@
       1.3761023438159297,
       1.313252865558397,
       1.2956587247921934,
-      1.2904038389778607
+      1.290403838977861
     ]
   },
   "logs": {
@@ -91,10 +91,10 @@
     "features": 30
   },
   "training_seconds": {
-    "ltr_clicks_naive": 302.0961410999298,
-    "ltr_clicks_ipw": 165.28377199172974,
-    "ltr_clicks_ipw_no_personalization": 162.3714370727539,
-    "ltr_oracle_labels": 385.55930757522583
+    "ltr_clicks_naive": 332.0159635543823,
+    "ltr_clicks_ipw": 190.4274332523346,
+    "ltr_clicks_ipw_no_personalization": 182.1298234462738,
+    "ltr_oracle_labels": 391.21341919898987
   },
   "models": {
     "ltr_clicks_naive": {
@@ -362,5 +362,5 @@
       ]
     }
   },
-  "pipeline_seconds": 1088.8531892299652
+  "pipeline_seconds": 1193.300894498825
 }

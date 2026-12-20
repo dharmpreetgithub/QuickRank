@@ -11,7 +11,7 @@ relevance labels) and served as a FastAPI product with a live demo UI.
 
 | | Result | Data |
 |---|---|---|
-| Re-ranking real search results | **0.8449 NDCG** on 8,956 test queries (paper baseline: 0.83); +0.024 over BM25, p < 0.001 | Amazon ESCI, human labels |
+| Re-ranking real search results | **0.8448 NDCG** on 8,956 test queries (paper baseline: 0.83); +0.024 over BM25, p < 0.001 | Amazon ESCI, human labels |
 | Finding candidates in 1.2M products | hybrid Recall@100 **0.4945** vs 0.4554 for BM25 (+0.039, p < 0.001), in 3.9 ms | Amazon ESCI, human labels |
 | End to end: retrieve + re-rank | NDCG@10 +0.041 over retrieval order (p < 0.001); **7.7 ms p50** in-process over 1.2M products | Amazon ESCI, human labels |
 | Stock-aware, debiased, personalised | NDCG@10 **0.823** vs 0.510 (stock-blind BM25), 0% out-of-stock in top 10 | simulated shoppers |
@@ -53,7 +53,7 @@ flowchart LR
 |---|---|---|
 | Query understanding | SymSpell spelling correction, curated Hinglish lexicon, pack-size and brand parsing, query-type classifier trained on clicks | unseen Hinglish spellings: NDCG@10 0.106 → 0.699 (sim) |
 | Candidate retrieval | BM25 + a two-tower encoder trained *for retrieval* + FAISS IVF, fused by reciprocal-rank fusion | +0.039 Recall@100 over BM25 on 1.2M real products |
-| Ranking | LightGBM LambdaMART (real data); inverse-propensity-weighted LambdaMART (click logs) | 0.8449 NDCG on ESCI; +0.010 from position-bias correction (sim) |
+| Ranking | LightGBM LambdaMART (real data); inverse-propensity-weighted LambdaMART (click logs) | 0.8448 NDCG on ESCI; +0.010 from position-bias correction (sim) |
 | Availability | stock is a hard rule after scoring; sold-out exact matches return in-stock substitutes | 31% → 0% out-of-stock in top 10 (sim) |
 | Serving | FastAPI, JWT scopes, rate limits, L1/Redis candidate cache, inventory stream, latency-budget fallbacks, Prometheus | 1.3 ms p50; 0.09% fallbacks at 32 concurrent clients |
 
@@ -63,13 +63,13 @@ These came out of testing on real data, and each changed the design:
 
 1. **Stacking leakage.** The first real-data run showed the two-tower feature *lowering* test NDCG (0.8218
    with it, 0.8383 without), while taking 85% of LightGBM's split gain. Cause: the encoder had been trained
-   on the ranker's own training queries. Cross-fitted (out-of-fold) features fixed it, giving 0.8449.
+   on the ranker's own training queries. Cross-fitted (out-of-fold) features fixed it, giving 0.8448 in the released build.
    [DESIGN §4](docs/DESIGN.md#4-the-leakage-bug-that-real-data-exposed)
 2. **One encoder can't do both jobs.** The re-ranking encoder added nothing to full-corpus retrieval: hybrid
    Recall@100 0.455, equal to BM25. A separate encoder, trained on 6x more queries with in-batch negatives,
    gave +0.039.
-3. **The from-scratch LambdaMART is verified.** On identical features it scores 0.8442 vs LightGBM's 0.8449
-   (p = 0.15, not significant). LightGBM is the production ranker; the custom one remains for the pairwise
+3. **The from-scratch LambdaMART is verified.** On identical features it scores 0.8442 vs LightGBM's 0.8448
+   (p = 0.27, not significant). LightGBM is the production ranker; the custom one remains for the pairwise
    inverse-propensity objective LightGBM doesn't expose.
 4. **Profiling beats guessing.** Catalog latency fell from 33.5 ms to 7.7 ms once profiling showed that
    Arrow-backed pandas row access, not search, was the cost.
@@ -80,10 +80,10 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (44) and lint | passing | GitHub Actions `ci` on `main` and `dev/v2` |
-| Docker image | builds; container boots and serves search | CI `docker` job: build, start from an empty data dir, smoke-test `/v1/search`, UI and `/metrics` |
-| Model release `artifacts-v2` | being rebuilt | `artifacts` workflow running from `main` |
-| Live demo | not yet deployed | Hugging Face now requires PRO for Docker Spaces (HTTP 402); moving to Azure Container Apps on Azure for Students (DEPLOYMENT.md) |
+| Tests (46) and lint | passing | GitHub Actions `ci` on `main` |
+| Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
+| Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
+| Live demo | not yet deployed | Hugging Face requires PRO for Docker Spaces (HTTP 402). The Azure Container Apps deploy job is in CI and waits for the owner's Azure for Students sign-in (DEPLOYMENT.md) |
 
 ## Run it
 
