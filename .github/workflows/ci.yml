@@ -61,6 +61,21 @@ jobs:
             docker tag quickrank:ci "${IMAGE%:*}:latest" && docker push -q "${IMAGE%:*}:latest"; fi
           echo "image=$IMAGE" >> $GITHUB_OUTPUT
 
+  # The public Streamlit demo, installed the way Streamlit Community Cloud installs it: demo/requirements.txt
+  # only (no PyTorch). Downloads and verifies the artifacts-v2 release, then drives the real app script.
+  demo:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -r demo/requirements.txt
+      - name: Visitor flow on the real release (catalog, dark store, stock-aware ranking)
+        env: {QR_DEMO_DATA: "${{ runner.temp }}/demo-data"}
+        run: python scripts/demo_smoke.py --catalog-queries 4
+
   # Azure Container Apps on an Azure for Students subscription (see docs/DEPLOYMENT.md).
   # Signs in with OpenID Connect: the three AZURE_* secrets are identifiers, not passwords.
   # Refuses to create anything unless the subscription is Azure for Students with its spending limit on.

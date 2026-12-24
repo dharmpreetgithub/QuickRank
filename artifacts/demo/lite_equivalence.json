@@ -1,0 +1,24 @@
+{
+  "what": "LiteCatalogEngine (Streamlit demo) vs CatalogEngine (FastAPI) on artifacts-v2, all ESCI test queries",
+  "script": "scripts/compare_lite.py",
+  "machine": "2 vCPU development workspace",
+  "queries": 8956,
+  "k": 20,
+  "identical_ordered_topk": 8955,
+  "identical_share": 0.9998883430102724,
+  "max_abs_score_diff": 0.024702476166485132,
+  "e2e_ndcg@10": {
+    "n_queries": 2000,
+    "fastapi_engine": 0.23569473220380968,
+    "lite_engine": 0.23569473220380968
+  },
+  "latency_ms_p50": {
+    "fastapi_engine": 7.678692500007855,
+    "lite_engine": 8.809311500044714
+  },
+  "latency_ms_p95": {
+    "fastapi_engine": 10.59989249984028,
+    "lite_engine": 11.713041500001964
+  },
+  "the_one_difference": "query 'slowtide beach towel': retrieval identical; the NumPy and PyTorch query vectors differ by 4.5e-8 (float rounding), which moves one candidate's two-tower cosine by 1.2e-7 across a LightGBM split threshold"
+}
