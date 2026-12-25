@@ -80,17 +80,18 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (46) and lint | passing | GitHub Actions `ci` on `main` |
+| Tests (62) and lint | passing | GitHub Actions `ci` |
 | Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
 | Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
-| Live demo | not yet deployed | Hugging Face requires PRO for Docker Spaces (HTTP 402). The Azure Container Apps deploy job is in CI and waits for the owner's Azure for Students sign-in (DEPLOYMENT.md) |
+| Public demo (Streamlit) | **live**: https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app (from branch `dev/streamlit-demo`) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
+| Live API | not deployed | Hugging Face requires PRO for Docker Spaces (HTTP 402). Every no-card host is too small for its 3.7 GB, and the Azure for Students sign-up failed, so the Azure deploy job stays dormant (DEPLOYMENT.md) |
 
 ## Run it
 
 ```bash
 pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
-make test                     # 44 tests, ~2 min (builds a small simulated world)
+make test                     # 62 tests, ~2 min (builds a small simulated world)
 export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
 make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)
@@ -98,7 +99,7 @@ make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)
 - Everything from raw data (needs the two ESCI parquet files): `make artifacts`, ~2 h on 2 vCPU.
 - Docker: `docker build -t quickrank . && docker run -p 7860:7860 quickrank`. With no artifacts present,
   the container builds a small world on first start.
-- Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Public demo: [docs/DEMO.md](docs/DEMO.md).
 
 ## Repository map
 
@@ -114,7 +115,8 @@ quickrank/
   engine.py        query → retrieval → features → model → business rules (shared offline/online)
   pipeline.py      simulator: log, learn, train, register      evaluate.py   held-out simulator evaluation
 artifacts/         every report the numbers above come from (models are release assets)
-docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · figures/
+docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · DEMO · figures/
+demo/              Streamlit public demo (catalog_lite engine, no PyTorch)
 .github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy (Azure Container Apps)
 ```
 

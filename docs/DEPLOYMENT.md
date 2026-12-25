@@ -9,6 +9,18 @@
 | Azure Container Apps on **Azure for Students** | consumption plan up to 4 vCPU / 8 GiB; $100 credit, no payment card, subscription is disabled (not billed) when the credit runs out | **chosen**, pending the account owner's sign-up |
 | Oracle Cloud Always Free, Fly.io, Cloud Run | need a payment card at sign-up | not used (no spending risk without approval) |
 
+## Current situation (24 Dec 2026)
+
+- **Public demo: Streamlit Community Cloud** (no payment card), live at
+  https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app. It runs `demo/streamlit_app.py`, a Streamlit
+  page over the same models and catalog. It is **not** the FastAPI API, which is not publicly exposed.
+  Verification and measured memory: [DEMO.md](DEMO.md).
+- **Azure:** not in use. The Azure for Students sign-up did not accept the university email, so no
+  subscription exists. The `deploy` job in `ci.yml` stays dormant: it skips with a warning while the
+  `AZURE_*` secrets are absent.
+- **If a host with ~4 GB becomes available** (for example Oracle Cloud Always Free, which needs a payment
+  card for verification), the CI-tested Docker image runs there unchanged, FastAPI included.
+
 ## How a deployment is built
 
 ```

@@ -15,6 +15,7 @@ import json
 import re
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import faiss
 import joblib
@@ -22,8 +23,10 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from quickrank.models.two_tower import TwoTowerEncoder
 from quickrank.retrieval.sparse_bm25 import BM25Index
+
+if TYPE_CHECKING:     # imported in load(): keeps serving_features/rrf importable without PyTorch
+    from quickrank.models.two_tower import TwoTowerEncoder
 
 WORD = re.compile(r"\w+")
 NUM = re.compile(r"\d+(?:\.\d+)?")
@@ -95,6 +98,7 @@ class CatalogEngine:
 
     @classmethod
     def load(cls, d: str | Path, threads: int = 2) -> CatalogEngine:
+        from quickrank.models.two_tower import TwoTowerEncoder
         d = Path(d)
         faiss.omp_set_num_threads(threads)
         corpus = pd.read_parquet(d / "catalog.parquet")

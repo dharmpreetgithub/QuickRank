@@ -1,0 +1,17 @@
+# Streamlit Community Cloud installs this file (it sits next to streamlit_app.py). Same pins as the root
+# requirements.txt, minus PyTorch and uvicorn: the demo serves the encoders with NumPy (catalog_lite.py).
+streamlit==1.69.0
+numpy==2.5.3
+scipy==1.18.1
+pandas==3.0.5
+pyarrow==26.0.1
+scikit-learn==1.9.1
+joblib==1.6.0
+lightgbm==4.7.0
+faiss-cpu==1.16.1
+fastapi==0.168.3
+starlette==1.7.0
+pydantic==2.13.5
+PyJWT==2.15.0
+redis==8.2.1
+prometheus-client==0.27.0
