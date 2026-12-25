@@ -11,7 +11,8 @@
 
 ## Current situation (24 Dec 2026)
 
-- **Public demo: Streamlit Community Cloud** (no payment card). It runs `demo/streamlit_app.py`, a Streamlit
+- **Public demo: Streamlit Community Cloud** (no payment card), live at
+  https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app. It runs `demo/streamlit_app.py`, a Streamlit
   page over the same models and catalog. It is **not** the FastAPI API, which is not publicly exposed.
   Verification and measured memory: [DEMO.md](DEMO.md).
 - **Azure:** not in use. The Azure for Students sign-up did not accept the university email, so no

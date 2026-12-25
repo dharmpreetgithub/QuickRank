@@ -1,5 +1,9 @@
 # Public demo (Streamlit Community Cloud)
 
+**Live:** https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app (deployed by the owner from branch
+`dev/streamlit-demo`, 25 Dec 2026; catalog search and the dark-store tab were checked in a browser the
+same day).
+
 **What it is.** A Streamlit page (`demo/streamlit_app.py`) that runs QuickRank's two engines in-process and
 lets anyone search them. It is the *public demo only*. **It does not expose the FastAPI API.** The service
 in `quickrank/serving/app.py` (`/v1/search`, `/v1/catalog/search`, auth, inventory events, metrics) is the
@@ -67,20 +71,44 @@ with no swap, on 2 CPU cores.
 
 | Run | Limit | Result | Peak anonymous memory | Peak mapped index pages | First start | Catalog page refresh p50 |
 |---|---|---|---|---|---|---|
-| first start, empty folder (real 1.3 GB download) | 2.7 GB | passed, 0 OOM | 1.10 GB | 1.73 GB | 21.6 s | 31 ms |
-| first start, empty folder | 1.5 GB | passed, 0 OOM | 1.11 GB | 0.97 GB | 17.5 s | 41 ms |
-| restart, release on disk, cold cache | 2.0 GB | passed, 0 OOM | 0.40 GB | 1.51 GB | 2.7 s | 35 ms |
-| restart, release on disk, cold cache | 1.5 GB | passed, 0 OOM | 0.41 GB | 1.00 GB | 2.9 s | 42 ms |
+| first start, empty folder (real 1.3 GB download) | 2.7 GB | passed, 0 OOM | 1.22 GB | 1.65 GB | 18.7 s | 33 ms |
+| first start, empty folder | 1.5 GB | passed, 0 OOM | 1.21 GB | 0.97 GB | 17.5 s | 46 ms |
+| restart, release on disk, cold cache | 2.0 GB | passed, 0 OOM | 0.40 GB | 1.52 GB | 2.9 s | 40 ms |
+| restart, release on disk, cold cache | 1.5 GB | passed, 0 OOM | 0.40 GB | 0.99 GB | 2.9 s | 46 ms |
 
 Anonymous memory is what the process must hold. Mapped index pages are file cache, which the kernel
-reclaims under pressure, so a tighter limit costs latency, not correctness. The 1.1 GB first-start peak
+reclaims under pressure, so a tighter limit costs latency, not correctness. The 1.2 GB first-start peak
 comes from building the on-disk BM25 and Arrow files once. The demo never imports PyTorch.
 
-Not verified here: Streamlit Community Cloud itself (the demo runs there only after the owner deploys it),
-its disk space (the release needs about 2.5 GB unpacked), and its download speed from GitHub, which sets
-the first-start time.
+Not measured: Streamlit Community Cloud's own memory accounting and disk space (the release needs about
+2.5 GB unpacked); the deployed app has run there, which shows both were sufficient in practice.
+
+## First start is crash-safe and runs once
+
+The first start downloads the release and builds three small on-disk indexes (an Arrow copy of the product
+text and the BM25 matrices as `.npy` files). Two things could go wrong, and both are handled:
+
+- **Interrupted start** (the app killed, a crash, a dropped connection). The release is unpacked into a
+  private staging folder while its SHA-256 is computed. It is renamed into place, with its `.verified`
+  marker, only after the checksum matches, so the data folder is either absent or complete. Each index
+  file is written to a temporary name, flushed and renamed (`quickrank/filelock.py`), so a reader never
+  sees half a file. Temporary files and staging folders left by a killed process are removed at the next
+  start. A cache file that is still unreadable or inconsistent with its matrix shape, as an older version
+  could leave, is deleted and rebuilt from the release.
+- **Concurrent visitors.** Streamlit serves each visitor on a thread. The download and the index build
+  each hold an exclusive lock (a thread lock plus an OS file lock, so separate processes wait too). A
+  visitor who arrives during someone else's first start sees "Another visitor is downloading the model
+  release right now" and then uses the same verified copy.
+
+Tests that reproduce each case: `tests/test_demo_release.py` covers 6 threads and 2 processes arriving at
+once (one download), a dropped connection, a checksum mismatch, a killed start and an older unverified
+copy. `tests/test_catalog_lite.py` covers a write that fails halfway, a process killed mid-write, a
+truncated file from an older version and 4 concurrent builds; after each, results still match
+`CatalogEngine`.
 
 ## Deploying it
+
+The live app was deployed this way from `dev/streamlit-demo`; for a new deployment use `main`.
 
 1. Sign in at share.streamlit.io with the GitHub account that owns the repository (no payment card).
 2. **Create app**: repository `dharmpreetgithub/QuickRank`, the branch to serve (`main` once merged; the
@@ -88,5 +116,21 @@ the first-start time.
    if it is offered (the pins were tested with 3.13). Deploy.
 3. Streamlit installs `demo/requirements.txt` (the root requirements without PyTorch and uvicorn), and on
    first start the app downloads and verifies `artifacts-v2`. Later pushes to `main` redeploy automatically.
+
+### Moving the live app to `main` (after the PR is merged)
+
+Community Cloud identifies an app by its repository, branch and main file, and has no setting to change
+the branch of an existing app. Changing those coordinates without preparation can lose admin access to the
+old app. So, in this order:
+
+1. Merge the PR and wait for CI on `main` to pass. The current app keeps running from `dev/streamlit-demo`.
+2. On share.streamlit.io, **Create app** with repository `dharmpreetgithub/QuickRank`, branch `main`, main
+   file `demo/streamlit_app.py` (Python 3.13 if offered). It gets a new address.
+3. Test the new app: catalog search, the dark store, out-of-stock substitutes, a reboot.
+4. Delete the old app (the one on `dev/streamlit-demo`). To keep a custom subdomain, free it on the old app
+   first, then set it on the new one under App settings → General.
+5. Update the live URL in this file and the README.
+6. Only now delete the `dev/streamlit-demo` (and `lite/streamlit-demo`) branches. Deleting a branch an app
+   still runs from breaks that app.
 
 Run it locally the same way: `pip install -r demo/requirements.txt && streamlit run demo/streamlit_app.py`.

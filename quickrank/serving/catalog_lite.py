@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import collections
 import json
+import logging
 import pickle
 import struct
 import time
@@ -33,8 +34,11 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 import scipy.sparse as sp
 
+from quickrank.filelock import atomic_write, exclusive, remove_stale_tmp
 from quickrank.models.featurizer import Featurizer
 from quickrank.serving.catalog_engine import rrf, serving_features
+
+log = logging.getLogger("quickrank.catalog_lite")
 
 _STORAGE = {"HalfStorage": np.float16, "FloatStorage": np.float32, "DoubleStorage": np.float64,
             "LongStorage": np.int64, "IntStorage": np.int32, "BoolStorage": np.bool_}
@@ -117,16 +121,32 @@ class NumpyTwoTower:
         return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
 
 
-def _mmap_csr(m: sp.csr_matrix | sp.csc_matrix, prefix: Path):
-    """Store a scipy sparse matrix's arrays as .npy once, then rebuild it over memory-mapped arrays."""
-    for k in ("data", "indices", "indptr"):
-        f = prefix.with_name(f"{prefix.name}.{k}.npy")
+_PARTS = ("data", "indices", "indptr")
+
+
+def _part(prefix: Path, k: str) -> Path:
+    return prefix.with_name(f"{prefix.name}.{k}.npy")
+
+
+def _save_sparse(m: sp.csr_matrix | sp.csc_matrix, prefix: Path) -> None:
+    """Store a sparse matrix's three arrays as .npy files, each written atomically (complete or absent)."""
+    for k in _PARTS:
+        f = _part(prefix, k)
         if not f.exists():
-            np.save(f, getattr(m, k))
-    arr = [np.load(prefix.with_name(f"{prefix.name}.{k}.npy"), mmap_mode="r") for k in ("data", "indices", "indptr")]
-    cls = sp.csr_matrix if m.format == "csr" else sp.csc_matrix
-    out = cls(m.shape, dtype=m.dtype)
-    out.data, out.indices, out.indptr = arr          # assign directly: the constructor would copy
+            def write(tmp, arr=getattr(m, k)):
+                with open(tmp, "wb") as fh:
+                    np.save(fh, arr)
+            atomic_write(f, write)
+
+
+def _load_sparse(cls, shape: tuple[int, int], dtype, prefix: Path):
+    """Rebuild a sparse matrix over memory-mapped arrays, checking they are consistent with its shape."""
+    data, indices, indptr = (np.load(_part(prefix, k), mmap_mode="r") for k in _PARTS)
+    major = shape[0] if cls is sp.csr_matrix else shape[1]
+    if len(indptr) != major + 1 or len(data) != len(indices) or int(indptr[-1]) != len(data) or data.dtype != dtype:
+        raise ValueError(f"inconsistent cache {prefix.name}")
+    out = cls(shape, dtype=dtype)
+    out.data, out.indices, out.indptr = data, indices, indptr      # assign directly: the constructor would copy
     return out
 
 
@@ -152,25 +172,23 @@ class LiteCatalogEngine:
 
     def __init__(self, d: str | Path, threads: int = 2):
         d = Path(d)
+        faiss.omp_set_num_threads(threads)
+        bm25 = joblib.load(d / "bm25.joblib")
         cache = d / ".lite"
         cache.mkdir(exist_ok=True)
-        faiss.omp_set_num_threads(threads)
-        # product text -> uncompressed Arrow IPC file, memory-mapped (built once)
-        arrow = cache / "catalog.arrow"
-        if not arrow.exists():
-            t = pq.read_table(d / "catalog.parquet").combine_chunks()      # one chunk per column
-            with pa.OSFile(str(arrow), "wb") as sink, ipc.new_file(sink, t.schema) as w:
-                w.write_table(t)
-            del t
-        self.table = ipc.open_file(pa.memory_map(str(arrow), "r")).read_all()
-        self._text = {c: _StringColumn(self.table.column(c)) for c in self.table.column_names}
-        # BM25: same object, its matrices swapped for memory-mapped copies (CSC built once, as CatalogEngine does)
-        bm25 = joblib.load(d / "bm25.joblib")
-        if not (cache / "bm25_csc.indptr.npy").exists():
-            _mmap_csr(bm25.W.tocsc(), cache / "bm25_csc")
-        Wc = _mmap_csr(sp.csc_matrix(bm25.W.shape, dtype=bm25.W.dtype), cache / "bm25_csc")
-        bm25.W = _mmap_csr(bm25.W, cache / "bm25_csr")
-        bm25._Wc = Wc
+        # one builder at a time (visitors are threads; a second process waits too)
+        with exclusive(cache / ".lock"):
+            remove_stale_tmp(cache)
+            try:
+                self._open_cache(d, cache, bm25)
+            except (OSError, ValueError, pa.ArrowInvalid) as e:
+                # a cache file is unreadable or inconsistent (e.g. cut short by an interrupted start before
+                # writes were atomic): drop the cache and rebuild it from the release files once
+                log.warning("rebuilding demo cache in %s: %s", cache, e)
+                for f in cache.glob("*"):
+                    if f.name != ".lock":
+                        f.unlink()
+                self._open_cache(d, cache, bm25)
         self.bm25 = bm25
         self.index = faiss.read_index(str(d / "faiss_ivf.index"), faiss.IO_FLAG_MMAP)
         self.pvec = np.load(d / "rerank_product_vectors_f16.npy", mmap_mode="r")
@@ -179,6 +197,31 @@ class LiteCatalogEngine:
         self.ranker = lgb.Booster(model_file=str(d / "serving_ranker.txt"))
         self.meta = json.loads((d / "serving_report.json").read_text()) if (d / "serving_report.json").exists() else {}
         self.index.nprobe = self.meta.get("nprobe", 32)
+
+    def _open_cache(self, d: Path, cache: Path, bm25) -> None:
+        # product text -> uncompressed Arrow IPC file, memory-mapped (built once)
+        arrow = cache / "catalog.arrow"
+        if not arrow.exists():
+            t = pq.read_table(d / "catalog.parquet").combine_chunks()      # one chunk per column
+
+            def write(tmp):
+                with pa.OSFile(str(tmp), "wb") as sink, ipc.new_file(sink, t.schema) as w:
+                    w.write_table(t)
+            atomic_write(arrow, write)
+            del t
+        self.table = ipc.open_file(pa.memory_map(str(arrow), "r")).read_all()
+        if self.table.num_rows != pq.ParquetFile(d / "catalog.parquet").metadata.num_rows:
+            raise ValueError("catalog.arrow does not match catalog.parquet")
+        self._text = {c: _StringColumn(self.table.column(c)) for c in self.table.column_names}
+        # BM25: same object, its matrices swapped for memory-mapped copies (CSC built once, as CatalogEngine does)
+        W = bm25.W if bm25.W.format == "csr" else bm25.W.tocsr()
+        shape, dtype = W.shape, W.dtype
+        if not all(_part(cache / "bm25_csc", k).exists() for k in _PARTS):
+            _save_sparse(W.tocsc(), cache / "bm25_csc")
+        _save_sparse(W, cache / "bm25_csr")
+        Wc = _load_sparse(sp.csc_matrix, shape, dtype, cache / "bm25_csc")
+        Wr = _load_sparse(sp.csr_matrix, shape, dtype, cache / "bm25_csr")
+        bm25.W, bm25._Wc = Wr, Wc
 
     @property
     def size(self) -> int:

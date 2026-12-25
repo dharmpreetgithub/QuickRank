@@ -1,4 +1,5 @@
 """The torch-free demo engine must return what the FastAPI CatalogEngine returns (same files, same code)."""
+import io
 import json
 import pickle
 import zipfile
@@ -122,3 +123,94 @@ def test_lite_engine_does_not_need_torch(catalog):
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert int(out.stdout.strip()) > 0
 
+
+
+# ---- first-start robustness: interrupted and concurrent cache builds -------------------------------------
+
+QUERIES = ["usb c cable 6 ft", "bose earbuds", "ipek cotton pads"]
+
+
+def fresh_copy(catalog, tmp_path):
+    import shutil
+    d = tmp_path / "catalog"
+    shutil.copytree(catalog, d, ignore=shutil.ignore_patterns(".lite"))
+    return d
+
+
+def same_as_api(d, engine):
+    full = CatalogEngine.load(d)
+    for q in QUERIES:
+        a, b = full.search(q, k=20)["results"], engine.search(q, k=20)["results"]
+        assert [h["product_id"] for h in a] == [h["product_id"] for h in b], q
+        assert np.allclose([h["score"] for h in a], [h["score"] for h in b], atol=1e-6)
+
+
+class Crash(Exception):
+    """Stands in for the process dying: not an OSError/ValueError, so nothing catches it."""
+
+
+def test_interrupted_write_leaves_no_partial_file(catalog, tmp_path, monkeypatch):
+    d = fresh_copy(catalog, tmp_path)
+    real_save = np.save
+
+    def half_then_crash(f, arr, *a, **k):
+        buf = io.BytesIO()
+        real_save(buf, arr, *a, **k)
+        f.write(buf.getvalue()[: len(buf.getvalue()) // 2])      # half the bytes reach the disk
+        raise Crash
+    monkeypatch.setattr(np, "save", half_then_crash)
+    with pytest.raises(Crash):
+        LiteCatalogEngine(d)
+    monkeypatch.setattr(np, "save", real_save)
+    cache = d / ".lite"
+    assert not list(cache.glob("bm25_*.npy"))                    # no truncated index file under its real name
+    assert not list(cache.glob(".*.tmp"))                         # and no temporary left behind
+    same_as_api(d, LiteCatalogEngine(d))                          # next start builds a correct cache
+
+
+def test_killed_mid_write_then_restart(catalog, tmp_path):
+    import subprocess
+    import sys
+    d = fresh_copy(catalog, tmp_path)
+    code = ("import io, os, numpy as np\n"
+            "real = np.save\n"
+            "def die(f, arr, *a, **k):\n"
+            "    b = io.BytesIO(); real(b, arr, *a, **k); f.write(b.getvalue()[:100]); f.flush(); os._exit(9)\n"
+            "np.save = die\n"
+            "from quickrank.serving.catalog_lite import LiteCatalogEngine\n"
+            f"LiteCatalogEngine({str(d)!r})")
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 9
+    cache = d / ".lite"
+    assert list(cache.glob(".*.tmp")) and not list(cache.glob("bm25_*.npy"))   # only a temp file was hit
+    same_as_api(d, LiteCatalogEngine(d))
+    assert not list(cache.glob(".*.tmp"))                         # the dead process's temp file was cleaned
+
+
+def test_truncated_cache_from_older_version_is_rebuilt(catalog, tmp_path):
+    d = fresh_copy(catalog, tmp_path)
+    LiteCatalogEngine(d)
+    f = d / ".lite" / "bm25_csc.data.npy"
+    with open(f, "r+b") as fh:                                    # what a non-atomic write could leave
+        fh.truncate(f.stat().st_size // 2)
+    same_as_api(d, LiteCatalogEngine(d))
+    assert f.stat().st_size > 0
+
+
+def test_concurrent_cache_builds(catalog, tmp_path):
+    import threading
+    d = fresh_copy(catalog, tmp_path)
+    engines, errors = [], []
+
+    def start():
+        try:
+            engines.append(LiteCatalogEngine(d))
+        except Exception as e:                                    # pragma: no cover
+            errors.append(e)
+    ts = [threading.Thread(target=start) for _ in range(4)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert not errors and len(engines) == 4
+    for e in engines:
+        same_as_api(d, e)

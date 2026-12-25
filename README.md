@@ -80,10 +80,10 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (52) and lint | passing | GitHub Actions `ci` |
+| Tests (62) and lint | passing | GitHub Actions `ci` |
 | Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
 | Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
-| Public demo (Streamlit) | built and verified locally, not yet deployed | `demo/streamlit_app.py`, same models and catalog, identical results on 8,955 of 8,956 ESCI test queries, peak 1.1 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
+| Public demo (Streamlit) | **live**: https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app (from branch `dev/streamlit-demo`) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
 | Live API | not deployed | Hugging Face requires PRO for Docker Spaces (HTTP 402). Every no-card host is too small for its 3.7 GB, and the Azure for Students sign-up failed, so the Azure deploy job stays dormant (DEPLOYMENT.md) |
 
 ## Run it
@@ -91,7 +91,7 @@ These came out of testing on real data, and each changed the design:
 ```bash
 pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
-make test                     # 52 tests, ~2 min (builds a small simulated world)
+make test                     # 62 tests, ~2 min (builds a small simulated world)
 export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
 make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)

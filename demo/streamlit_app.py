@@ -10,12 +10,9 @@ Both engines run in this process from the published `artifacts-v2` release:
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import sys
-import tarfile
 import time
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,39 +28,21 @@ DATA = Path(os.getenv("QR_DEMO_DATA", Path.home() / ".cache" / "quickrank" / REL
 st.set_page_config(page_title="QuickRank — product search demo", layout="wide")
 
 
-class _HashingReader:
-    """Wraps the download so the SHA-256 is computed while tar extracts (no temporary tarball on disk)."""
-
-    def __init__(self, raw):
-        self.raw, self.h, self.n = raw, hashlib.sha256(), 0
-
-    def read(self, size=-1):
-        b = self.raw.read(size)
-        self.h.update(b)
-        self.n += len(b)
-        return b
-
-
 def ensure_artifacts() -> Path:
-    done = DATA / ".verified"
-    if done.exists():
+    from demo.release import ensure_release, is_verified
+    if is_verified(DATA, SHA256):
         return DATA
-    DATA.mkdir(parents=True, exist_ok=True)
-    with st.status(f"First start: downloading the {RELEASE} model release (1.3 GB, verified by SHA-256)…",
-                   expanded=True) as s:
-        t0 = time.time()
-        with urllib.request.urlopen(URL, timeout=60) as r:
-            src = _HashingReader(r)
-            with tarfile.open(fileobj=src, mode="r|gz") as tar:
-                for m in tar:
-                    if m.name.startswith(("quickcommerce/", "catalog/", "esci/")):
-                        tar.extract(m, DATA, filter="data")
-            while src.read(1 << 20):     # hash any trailing bytes
-                pass
-        if src.h.hexdigest() != SHA256:
-            raise RuntimeError(f"release checksum mismatch ({src.h.hexdigest()}); refusing to serve it")
-        done.write_text(SHA256)
-        s.update(label=f"Release verified ({src.n:,} bytes, {time.time() - t0:.0f} s)", state="complete")
+    note = st.empty()
+    t0 = time.time()
+    r = ensure_release(
+        DATA, URL, SHA256,
+        on_wait=lambda: note.info("Another visitor is downloading the model release right now; waiting for it…"),
+        on_download=lambda: note.info(f"First start: downloading the {RELEASE} model release (1.3 GB) and "
+                                      "checking its SHA-256…"))
+    if r["downloaded"]:
+        note.success(f"Release verified ({r['bytes']:,} bytes, {time.time() - t0:.0f} s)")
+    else:
+        note.empty()
     return DATA
 
 

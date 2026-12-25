@@ -6,23 +6,23 @@
       "run": "first start from an empty data folder (real 1.3 GB download from the GitHub release), 2.7 GB limit",
       "memory_limit_bytes": 2700000000,
       "passed": true,
-      "peak_anonymous_bytes": 1101611008,
-      "peak_mapped_index_bytes": 1728307200,
-      "peak_page_cache_bytes": 2244276224,
-      "cgroup_peak_usage_bytes": 2699939840,
+      "peak_anonymous_bytes": 1216036864,
+      "peak_mapped_index_bytes": 1652936704,
+      "peak_page_cache_bytes": 2230669312,
+      "cgroup_peak_usage_bytes": 2699997184,
       "allocation_failures": 0,
       "oom_kills": 0,
       "phases": [
         {
           "phase": "first_start",
-          "seconds": 21.6
+          "seconds": 18.7
         },
         {
           "phase": "catalog",
-          "queries": 300,
-          "page_ms_p50": 31.3,
-          "page_ms_p95": 36.1,
-          "top_hit": "TECH DECK - Sk8shop Bonus Pack (Styles Vary)"
+          "queries": 200,
+          "page_ms_p50": 33.0,
+          "page_ms_p95": 40.1,
+          "top_hit": "MerCruiser Alpha 1 Gen 1 Transom Bellows Repair Reseal Kit 30-803097T1"
         },
         {
           "phase": "darkstore",
@@ -31,7 +31,7 @@
         },
         {
           "phase": "done",
-          "seconds": 31.8,
+          "seconds": 25.9,
           "torch_imported": false
         }
       ]
@@ -40,9 +40,9 @@
       "run": "first start from an empty data folder, 1.5 GB limit",
       "memory_limit_bytes": 1500000000,
       "passed": true,
-      "peak_anonymous_bytes": 1106018304,
-      "peak_mapped_index_bytes": 974241792,
-      "peak_page_cache_bytes": 1413009408,
+      "peak_anonymous_bytes": 1213845504,
+      "peak_mapped_index_bytes": 969900032,
+      "peak_page_cache_bytes": 1408352256,
       "cgroup_peak_usage_bytes": 1499996160,
       "allocation_failures": 0,
       "oom_kills": 0,
@@ -54,18 +54,18 @@
         {
           "phase": "catalog",
           "queries": 100,
-          "page_ms_p50": 40.5,
-          "page_ms_p95": 46.2,
+          "page_ms_p50": 45.8,
+          "page_ms_p95": 63.7,
           "top_hit": "Fluid Artist 140LB Watercolor Paper Block, 9x12, Cold Press, 15 Sheets"
         },
         {
           "phase": "darkstore",
-          "rewrite": "understood as **milk** \u00b7 size 1000 ml \u00b7 2 ms",
+          "rewrite": "understood as **milk** \u00b7 size 1000 ml \u00b7 3 ms",
           "substitutes": "Out of stock: Sakhifoods Toned Milk 1 l. In-stock substitutes: Sakhifoods Cow Milk 1 l; Lalbhog Toned Milk 1 l"
         },
         {
           "phase": "done",
-          "seconds": 21.9,
+          "seconds": 22.6,
           "torch_imported": false
         }
       ]
@@ -74,22 +74,22 @@
       "run": "restart with the release already on disk, cold page cache, 2.0 GB limit",
       "memory_limit_bytes": 2000000000,
       "passed": true,
-      "peak_anonymous_bytes": 404324352,
-      "peak_mapped_index_bytes": 1514254336,
-      "peak_page_cache_bytes": 1589637120,
+      "peak_anonymous_bytes": 400297984,
+      "peak_mapped_index_bytes": 1517903872,
+      "peak_page_cache_bytes": 1591828480,
       "cgroup_peak_usage_bytes": 1999998976,
       "allocation_failures": 0,
       "oom_kills": 0,
       "phases": [
         {
           "phase": "first_start",
-          "seconds": 2.7
+          "seconds": 2.9
         },
         {
           "phase": "catalog",
           "queries": 300,
-          "page_ms_p50": 34.9,
-          "page_ms_p95": 45.0,
+          "page_ms_p50": 39.6,
+          "page_ms_p95": 55.6,
           "top_hit": "TECH DECK - Sk8shop Bonus Pack (Styles Vary)"
         },
         {
@@ -99,7 +99,7 @@
         },
         {
           "phase": "done",
-          "seconds": 14.2,
+          "seconds": 16.0,
           "torch_imported": false
         }
       ]
@@ -108,9 +108,9 @@
       "run": "restart with the release already on disk, cold page cache, 1.5 GB limit",
       "memory_limit_bytes": 1500000000,
       "passed": true,
-      "peak_anonymous_bytes": 414576640,
-      "peak_mapped_index_bytes": 998297600,
-      "peak_page_cache_bytes": 1100730368,
+      "peak_anonymous_bytes": 399147008,
+      "peak_mapped_index_bytes": 992546816,
+      "peak_page_cache_bytes": 1095708672,
       "cgroup_peak_usage_bytes": 1499996160,
       "allocation_failures": 0,
       "oom_kills": 0,
@@ -122,8 +122,8 @@
         {
           "phase": "catalog",
           "queries": 300,
-          "page_ms_p50": 41.5,
-          "page_ms_p95": 51.5,
+          "page_ms_p50": 45.9,
+          "page_ms_p95": 64.7,
           "top_hit": "TECH DECK - Sk8shop Bonus Pack (Styles Vary)"
         },
         {
@@ -133,10 +133,11 @@
         },
         {
           "phase": "done",
-          "seconds": 16.2,
+          "seconds": 18.1,
           "torch_imported": false
         }
       ]
     }
-  ]
+  ],
+  "code": "dev/streamlit-demo with atomic cache writes, build lock and staged release download"
 }
