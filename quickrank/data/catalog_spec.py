@@ -95,7 +95,7 @@ CATALOG_SPEC: dict[str, list[tuple]] = {
         ("dishwash", "Dishwash Liquid", ["Lemon", "Gel"], [(500, "ml"), (1, "l")], 110, True, ["bartan sabun"], ["dish wash", "dishwasher liquid"]),
         ("floor_cleaner", "Floor Cleaner", ["Lavender", "Pine", "Citrus"], [(1, "l")], 190, True, ["phenyl"], ["floor clener", "phenol"]),
         ("garbage_bags", "Garbage Bags", ["Small", "Medium", "Large"], [(30, "pc")], 99, True, ["dustbin bags"], ["garbge bags"]),
-        ("tissues", "Tissue Paper", ["Facial", "Kitchen Roll", "Toilet Roll"], [(4, "pc"), (100, "pc")], 99, True, [], ["tisue", "tissu"]),
+        ("tissues", "Tissue Paper", ["Facial", "Kitchen Roll", "Toilet Roll"], [(4, "pc"), (12, "pc")], 99, True, [], ["tisue", "tissu"]),
     ],
     "baby_care": [
         ("diapers", "Diapers", ["Newborn", "Small", "Medium", "Large", "XL"], [(20, "pc"), (60, "pc")], 350, True, ["pampers"], ["diaper", "dipers"]),
@@ -106,6 +106,15 @@ CATALOG_SPEC: dict[str, list[tuple]] = {
         ("ice_cream", "Ice Cream", ["Vanilla", "Chocolate", "Butterscotch", "Kulfi"], [(100, "ml"), (700, "ml")], 40, True, [], ["icecream", "ice crem"]),
         ("indian_sweets", "Sweets", ["Gulab Jamun", "Rasgulla", "Kaju Katli", "Soan Papdi"], [(500, "g"), (1, "kg")], 200, True, ["mithai"], ["mithaai", "sweet"]),
     ],
+}
+
+# Weight of one piece, for types whose packs mix pieces with weight ("4 pc" and "1 kg" apples). The pricing
+# code refuses to compare pieces with grams without it (quickrank/data/pricing.py). Typical Indian retail
+# weights: an apple ~180 g, a mango ~250 g, a bathing-soap bar 100 g.
+PIECE_SIZE: dict[str, tuple[float, str]] = {
+    "apple": (180, "g"),
+    "mango": (250, "g"),
+    "soap": (100, "g"),
 }
 
 CATEGORY_DISPLAY = {

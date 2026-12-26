@@ -28,7 +28,9 @@ from quickrank.data.catalog_spec import (
     CATALOG_SPEC,
     CATEGORY_DISPLAY,
     CATEGORY_QUERIES,
+    PIECE_SIZE,
 )
+from quickrank.data.pricing import pack_price
 from quickrank.text.normalize import Size
 
 ETA = 1.0                      # position-bias severity
@@ -175,8 +177,8 @@ def build_world(seed: int = 7, n_stores: int = 24, n_users: int = 4000) -> World
                             continue
                         first = Size.of(*sizes[0])
                         this = Size.of(sv, su)
-                        ratio = this.value / first.value
-                        price = base_price * ratio ** 0.9 * brand_premium[b] * vf
+                        piece = Size.of(*PIECE_SIZE[tkey]) if tkey in PIECE_SIZE else None
+                        price = pack_price(base_price, this, first, piece, brand_premium[b], vf)
                         quality = rng.beta(2.5, 2.0)
                         rows.append(dict(
                             title=f"{brands[b]} {v} {disp} {sv:g} {su}",
