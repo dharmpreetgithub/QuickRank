@@ -9,12 +9,14 @@
 | Azure Container Apps on **Azure for Students** | consumption plan up to 4 vCPU / 8 GiB; $100 credit, no payment card, subscription is disabled (not billed) when the credit runs out | **chosen**, pending the account owner's sign-up |
 | Oracle Cloud Always Free, Fly.io, Cloud Run | need a payment card at sign-up | not used (no spending risk without approval) |
 
-## Current situation (24 Dec 2026)
+## Current situation (26 Dec 2026)
 
-- **Public demo: Streamlit Community Cloud** (no payment card), live at
-  https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app. It runs `demo/streamlit_app.py`, a Streamlit
-  page over the same models and catalog. It is **not** the FastAPI API, which is not publicly exposed.
-  Verification and measured memory: [DEMO.md](DEMO.md).
+- **Only the Streamlit demo is live.** Streamlit Community Cloud (no payment card) serves
+  https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app from the `main` branch, file `demo/streamlit_app.py`: a Streamlit page over the
+  same models and full catalog. Verification, memory and the reboot test: [DEMO.md](DEMO.md).
+- **The FastAPI API is not publicly deployed.** `quickrank/serving/app.py` is implemented, built into the
+  Docker image and smoke-tested by CI on every push (search, stock-aware ranking, catalog, UI, metrics,
+  restart), but no free host without a payment card has the ~3.7 GB of memory it needs.
 - **Azure:** not in use. The Azure for Students sign-up did not accept the university email, so no
   subscription exists. The `deploy` job in `ci.yml` stays dormant: it skips with a warning while the
   `AZURE_*` secrets are absent.
