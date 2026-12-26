@@ -102,6 +102,15 @@ def main() -> int:
               and pg.locator(".qr-page > .qr-grid .qr-card.qr-oos").count() == 0)
         check("search: amazon section", pg.locator(".qr-amz-item").count() > 0 and "REAL DATA" in txt)
 
+        # each card shows its own product type's illustration, never another product's
+        for q, key in (("tomato", "tomato"), ("potato", "potato"), ("onion", "onion")):
+            search(q)
+            arts = pg.locator(".qr-page > .qr-grid .qr-card-img").evaluate_all("els => els.map(e => e.dataset.art)")
+            titles = pg.locator(".qr-page > .qr-grid .qr-card-title").all_inner_texts()
+            own = [t for a, t in zip(arts, titles) if a == key]
+            check(f"art: {q} cards", len(own) >= 3 and all(key in t.lower() for t in own) and all(arts)
+                  and all(a == key for a, t in zip(arts, titles) if t.lower().endswith(f"{key} 500 g")))
+
         # Hinglish
         search("doodh 1 litre")
         check("search: hinglish", "milk" in pg.inner_text(".qr-interp").lower())
@@ -137,7 +146,7 @@ def main() -> int:
         shot("05_product")
         check("product: unit price", "per litre" in pg.inner_text(".qr-pdp") or "per kg" in pg.inner_text(".qr-pdp")
               or "per piece" in pg.inner_text(".qr-pdp"))
-        check("product: no fake photo note", "image not available" in pg.inner_text(".qr-pdp").lower())
+        check("product: no fake photo note", "photo not available" in pg.inner_text(".qr-pdp").lower())
 
         # category page with type sidebar
         pg.click(".qr-crumbs [data-act=category]"); idle()

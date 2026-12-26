@@ -60,6 +60,7 @@ class Shop:
         self.cat = p.category.to_numpy(object)
         self.type = p.type_display.to_numpy(object)
         self.type_id = p.type_id.to_numpy(int)
+        self.type_key = p.type_key.to_numpy(object)
         self.cat_display = dict(zip(p.category, p.category_display))
         self.buys = np.asarray(self.eng.stats.buys, float)
         self._vocab = None
@@ -145,7 +146,7 @@ class Shop:
         left = int(self.qty[store, pid])
         return {"id": pid, "title": self.title[pid], "brand": self.brand[pid], "size": self.size[pid],
                 "price": float(self.price[pid]), "veg": bool(self.veg[pid]), "category": self.cat[pid],
-                "category_display": self.cat_display[self.cat[pid]], "type": self.type[pid],
+                "category_display": self.cat_display[self.cat[pid]], "type": self.type[pid], "type_key": self.type_key[pid],
                 "in_stock": left > 0, "low_stock": 0 < left <= 3, "left": left, "in_cart": qty_in_cart}
 
     def cards(self, ids, s: Session) -> list[dict]:

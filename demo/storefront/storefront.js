@@ -110,8 +110,8 @@ function controller(root) {
     S.price[p.id] = p.price;
     const lite = { id: p.id, in_stock: p.in_stock, left: p.left, title: p.title };
     return `<article class="qr-card ${p.in_stock ? "" : "qr-oos"}">
-      <button class="qr-card-img qr-t-${esc(p.category)}" data-act="product" data-pid="${p.id}" aria-label="${esc(p.title)}">
-        ${icon(p.category)}
+      <button class="qr-card-img qr-t-${esc(p.category)}" data-art="${esc(p.type_key)}" data-act="product" data-pid="${p.id}" aria-label="${esc(p.title)}">
+        ${productArt(p)}
         <span class="qr-veg ${p.veg ? "" : "qr-nonveg"}" title="${p.veg ? "Vegetarian" : "Non-vegetarian"}"></span>
         ${p.low_stock && p.in_stock ? `<span class="qr-badge qr-badge-low">Only ${p.left} left</span>` : ""}
         ${p.in_stock ? "" : '<span class="qr-oos-tag">Out of stock here</span>'}
@@ -229,7 +229,7 @@ function controller(root) {
     const others = v.other_stores.length ? `<div class="qr-note">Also in stock at:</div><div class="qr-stores">${v.other_stores.map((o) =>
       `<button class="qr-chip" data-act="setstore" data-store="${o.id}">${esc(o.store)} · ${o.left} left</button>`).join("")}</div>` : "";
     return `<div class="qr-crumbs"><button data-act="home">Home</button> / <button data-act="category" data-key="${esc(p.category)}">${esc(p.category_display)}</button> / ${esc(p.type)}</div>
-      <div class="qr-pdp"><div class="qr-card-img qr-t-${esc(p.category)}">${icon(p.category)}<span class="qr-veg ${p.veg ? "" : "qr-nonveg"}"></span><span class="qr-brandtag">${esc(p.brand)}</span></div>
+      <div class="qr-pdp"><div class="qr-card-img qr-t-${esc(p.category)}">${productArt(p)}<span class="qr-veg ${p.veg ? "" : "qr-nonveg"}"></span><span class="qr-brandtag">${esc(p.brand)}</span></div>
         <div><div class="qr-pdp-brand">${esc(p.brand)}</div><h1>${esc(p.title)}</h1><div class="qr-card-size">${esc(p.size)} · ${p.veg ? "Vegetarian" : "Non-vegetarian"}</div>
           <div class="qr-pdp-price">${rupees(p.price)}</div><div class="qr-pdp-unit">${rupees(v.unit_price)} per ${v.unit} · simulated price, inclusive of taxes in this demo</div>
           <div class="qr-stockline"><span class="qr-dot ${p.in_stock ? "" : "qr-red"}"></span>${p.in_stock ? (p.low_stock ? `Only ${p.left} left at this store` : "In stock at this store") : "Out of stock at this store"}</div>
@@ -237,7 +237,7 @@ function controller(root) {
           ${others}
           <div class="qr-facts"><div class="qr-fact"><small>Category</small><b>${esc(p.category_display)}</b></div><div class="qr-fact"><small>Type</small><b>${esc(p.type)}</b></div>
             <div class="qr-fact"><small>Pack size</small><b>${esc(p.size)}</b></div><div class="qr-fact"><small>Delivery</small><b>~${S.data.meta.delivery_minutes} min (simulated)</b></div></div>
-          <div class="qr-note">Product image not available in the dataset; the picture is a category illustration.</div></div></div>
+          <div class="qr-note">Product photo not available in the dataset; the picture is an illustration of the product type.</div></div></div>
       ${v.substitutes.length ? `<section class="qr-section"><div class="qr-section-h"><div><h2>In-stock alternatives</h2><p>chosen by QuickRank's substitution model for this store</p></div></div><div class="qr-grid">${v.substitutes.map(card).join("")}</div></section>` : ""}
       ${v.similar.length ? shelf({ title: `More ${p.type.toLowerCase()} in stock`, products: v.similar }) : ""}`;
   }
@@ -287,7 +287,7 @@ function controller(root) {
           <tr><td>Amazon products, titles, brands, relevance labels</td><td><span class="qr-tag-real">REAL</span> ESCI dataset</td></tr>
           <tr><td>Dark-store products, prices, stores, stock, shoppers, clicks</td><td><span class="qr-tag-sim">SIMULATED</span></td></tr>
           <tr><td>Delivery time and fee, checkout</td><td><span class="qr-tag-sim">SIMULATED</span> no orders or payments</td></tr>
-          <tr><td>Product images</td><td>not in either dataset; category illustrations are shown</td></tr>
+          <tr><td>Product images</td><td>not in either dataset; original illustrations of each product type are shown</td></tr>
           <tr><td>This website</td><td>Streamlit Community Cloud demo running the same models</td></tr>
           <tr><td>FastAPI service (search API, auth, metrics)</td><td>implemented and tested in Docker by CI; <b>not publicly deployed</b></td></tr></table>
         <p>Source, evaluation details and API docs: <a href="https://github.com/dharmpreetgithub/QuickRank" target="_blank" rel="noopener">github.com/dharmpreetgithub/QuickRank</a></p>
@@ -300,7 +300,7 @@ function controller(root) {
   }
 
   function lineItem(i) {
-    return `<div class="qr-line-item ${i.available ? "" : "qr-na"}"><div class="qr-line-thumb qr-t-${esc(i.category)}">${icon(i.category)}</div>
+    return `<div class="qr-line-item ${i.available ? "" : "qr-na"}"><div class="qr-line-thumb qr-t-${esc(i.category)}">${productArt(i)}</div>
       <div><div class="qr-line-title">${esc(i.title)}</div><div class="qr-line-sub">${esc(i.size)} · ${rupees(i.price)}</div>
         ${i.available ? "" : `<div class="qr-line-sub" style="color:var(--qr-danger)">Not available at this store</div>
           ${i.swap ? `<button class="qr-swap" data-act="swap" data-pid="${i.id}">Swap for ${esc(i.swap.title)} · ${rupees(i.swap.price)}</button>` : ""}`}</div>

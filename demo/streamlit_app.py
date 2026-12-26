@@ -66,8 +66,9 @@ def shop(data_dir: str):
 
 @st.cache_resource
 def storefront_component():
-    return st.components.v2.component("quickrank_storefront", css=(UI / "storefront.css").read_text(),
-                                      js=(UI / "storefront.js").read_text(), isolate_styles=False)
+    js = (UI / "icons.js").read_text() + "\n" + (UI / "storefront.js").read_text()
+    return st.components.v2.component("quickrank_storefront", css=(UI / "storefront.css").read_text(), js=js,
+                                      isolate_styles=False)
 
 
 def view(sh, sess) -> dict:

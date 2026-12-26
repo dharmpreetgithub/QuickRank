@@ -135,3 +135,13 @@ def test_events_route_and_validate(shop):
 def test_vocab_is_real_catalogue_text(shop):
     v = shop.vocab()
     assert set(v["titles"]) <= set(shop.title) and len(v["categories"]) == len(set(shop.cat))
+
+
+def test_every_product_type_has_its_own_illustration(shop):
+    import re
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "demo" / "storefront" / "icons.js").read_text()
+    body = js[js.index("const TYPE_ART = {"):js.index("};", js.index("const TYPE_ART = {"))]
+    keys = set(re.findall(r"^\s{2}(\w+):", body, re.M))
+    assert set(shop.type_key) <= keys, set(shop.type_key) - keys
+    assert shop.card(0, 0)["type_key"] == shop.type_key[0]

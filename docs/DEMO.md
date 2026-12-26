@@ -33,7 +33,7 @@ The live app keeps the tabbed page until this branch is merged into `main`.
 | Stores, stock, "only N left", bestsellers, shoppers' histories | **simulated** (24 dark stores, 4,000 simulated shoppers' logs) |
 | Delivery time and fee, checkout, order number | **simulated**, labelled on screen; no order, payment or delivery happens |
 | "From the Amazon catalogue" results under each search | **real data**: 1,215,854 ESCI products ranked by `LiteCatalogEngine`; view only, because the dataset has no prices or images |
-| Product pictures | neither dataset has images; original category illustrations, labelled as such |
+| Product pictures | neither dataset has images; an original illustration per product type (66 types; `demo/storefront/icons.js`), labelled as an illustration; a type without one gets a neutral labelled placeholder, never another product's picture |
 | Metrics on "How QuickRank works" | read at start-up from the release's evaluation reports, not typed into the page |
 
 How it is built: Streamlit stays the host (it is the only free, no-card host with enough memory; a separate
