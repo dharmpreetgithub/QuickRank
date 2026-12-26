@@ -506,6 +506,7 @@ function controller(root) {
   return {
     update(data, setTrigger) {
       S.send = setTrigger;
+      if (data.meta?.build) root.dataset.build = data.meta.build;
       if (data.vocab) S.vocab = data.vocab;
       S.data = data;
       if (data.ack >= S.pending) {

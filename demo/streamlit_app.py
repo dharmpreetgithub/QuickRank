@@ -12,6 +12,7 @@ the published `artifacts-v2` release:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -28,6 +29,10 @@ URL = f"https://github.com/dharmpreetgithub/QuickRank/releases/download/{RELEASE
 SHA256 = "42f05385d26eaacaa39de857811182355c49d482fa92e351abeac7bbe71cb803"
 DATA = Path(os.getenv("QR_DEMO_DATA", Path.home() / ".cache" / "quickrank" / RELEASE))
 UI = Path(__file__).resolve().parent / "storefront"
+# Version of the storefront code, used as a cache key: Streamlit can hot-reload changed files without
+# restarting, and cached objects built from old code must not survive that. Shown on the page as data-build.
+_CODE = ("shop.py", "streamlit_app.py", "storefront/icons.js", "storefront/storefront.js", "storefront/storefront.css")
+BUILD = hashlib.sha256(b"".join((Path(__file__).resolve().parent / f).read_bytes() for f in _CODE)).hexdigest()[:12]
 PAGES_UNCACHED = ("checkout", "order", "insights")   # cheap, and must reflect the cart right now
 
 st.set_page_config(page_title="QuickRank · groceries in minutes (demo)", page_icon="🛒", layout="wide",
@@ -59,13 +64,13 @@ def catalog_engine(d: str):
 
 
 @st.cache_resource(show_spinner="Loading the dark-store engine…")
-def shop(data_dir: str):
+def shop(data_dir: str, build: str):
     from demo.shop import load_shop
     return load_shop(Path(data_dir), catalog_engine(str(Path(data_dir) / "catalog")))
 
 
 @st.cache_resource
-def storefront_component():
+def storefront_component(build: str):
     js = (UI / "icons.js").read_text() + "\n" + (UI / "storefront.js").read_text()
     return st.components.v2.component("quickrank_storefront", css=(UI / "storefront.css").read_text(), js=js,
                                       isolate_styles=False)
@@ -101,7 +106,7 @@ def payload(sh, sess) -> dict:
         "ack": st.session_state.qr_ack,
         "vocab": sh.vocab() if send_vocab else None,
         "vocab_categories": sh.vocab()["categories"],
-        "meta": {"stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": len(sh.title),
+        "meta": {"build": BUILD, "stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": len(sh.title),
                  "personas": {k: {"label": v["label"], "purchases": v["purchases"]} for k, v in sh.personas.items()}},
         "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent)},
         "cart": sh.cart_view(sess), "cart_qty": {str(k): v for k, v in sess.cart.items()},
@@ -112,7 +117,7 @@ def payload(sh, sess) -> dict:
 
 def main():
     d = ensure_artifacts()
-    sh = shop(str(d))
+    sh = shop(str(d), BUILD)
     from demo.shop import Session
     sess = st.session_state.setdefault("qr_session", Session())
     st.session_state.setdefault("qr_ack", 0)
@@ -133,7 +138,7 @@ def main():
         except (KeyError, TypeError, IndexError):
             st.session_state.qr_toast = "That action could not be completed."
 
-    storefront_component()(key="storefront", data=payload(sh, sess), on_evt_change=on_event)
+    storefront_component(BUILD)(key="storefront", data=payload(sh, sess), on_evt_change=on_event)
 
 
 main()

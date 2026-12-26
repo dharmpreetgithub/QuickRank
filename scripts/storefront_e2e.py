@@ -72,6 +72,11 @@ def main() -> int:
         check("home: 12 category tiles", pg.locator(".qr-cat").count() == 12)
         check("home: shelves", pg.locator(".qr-section .qr-shelf").count() >= 5)
         check("home: picked-for-you shelf", "Picked for you" in pg.inner_text(".qr-page"))
+        check("build marker on page", len(pg.get_attribute(".qr-app", "data-build") or "") == 12)
+        logo, loc = pg.locator(".qr-logo").bounding_box(), pg.locator(".qr-loc").bounding_box()
+        check("header: logo and delivery chip don't overlap", logo["x"] + logo["width"] <= loc["x"] + 1)
+        eta = pg.locator(".qr-loc-eta").bounding_box()
+        check("header: delivery chip fits", eta["x"] >= loc["x"] - 1)
 
         # shelf arrow scrolls
         track = pg.locator(".qr-shelf-track").first

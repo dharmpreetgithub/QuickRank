@@ -307,7 +307,7 @@
 .qr-bill-row small { color: var(--qr-muted); }
 .qr-freebar { height: 6px; border-radius: 99px; background: var(--qr-line); overflow: hidden; margin-top: 8px; }
 .qr-freebar div { height: 100%; background: var(--qr-brand); }
-.qr-drawer-f { padding: 14px; background: #fff; border-top: 1px solid var(--qr-line); }
+.qr-drawer-f { padding: 14px 14px 64px; background: #fff; border-top: 1px solid var(--qr-line); }
 .qr-primary { width: 100%; height: 50px; border-radius: 12px; background: var(--qr-brand) !important; color: #fff !important; font-weight: 800; font-size: 15px;
   display: flex; align-items: center; justify-content: space-between; padding: 0 18px !important; }
 .qr-primary:hover { background: var(--qr-brand-ink) !important; }
@@ -325,7 +325,7 @@
 .qr-store.qr-on { border-color: var(--qr-brand) !important; background: var(--qr-brand-soft); }
 .qr-store b { display: block; font-size: 14px; }
 .qr-store small { color: var(--qr-muted); font-size: 12px; }
-.qr-toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: var(--qr-ink); color: #fff; padding: 12px 18px;
+.qr-toast { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); background: var(--qr-ink); color: #fff; padding: 12px 18px;
   border-radius: 12px; font-size: 14px; font-weight: 600; z-index: 120; box-shadow: var(--qr-shadow-lift); max-width: calc(100% - 32px); }
 
 /* checkout, order, insights */
@@ -374,6 +374,8 @@
   .qr-profile-name { display: none; }
   .qr-menu { right: -54px; width: min(300px, calc(100vw - 28px)); }
   .qr-logo-word { font-size: 20px; } .qr-logo-mark { width: 34px; height: 34px; }
+  .qr-header-in { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .qr-loc { min-width: 0; max-width: none; overflow: hidden; }
   .qr-loc { max-width: 150px; text-align: right; min-width: 0; }
   .qr-loc-store { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .qr-loc-eta { font-size: 15px; white-space: nowrap; }
@@ -393,4 +395,6 @@
   .qr-h1 { font-size: 23px; }
 }
 @media (min-width: 761px) { .qr-profile.qr-mobile { display: none; } }
+/* Below ~430 px the word mark and the delivery chip don't both fit beside the cart: keep the mark. */
+@media (max-width: 430px) { .qr-logo-word { display: none; } }
 @media (prefers-reduced-motion: reduce) { .qr-app * { animation: none !important; transition: none !important; } }
