@@ -148,17 +148,16 @@ def test_every_product_type_has_its_own_illustration(shop):
 
 
 def test_mispriced_simulator_items_are_never_shown(shop):
-    """apple 1 kg, mango 6 pc and soap 4 pc were priced by comparing grams with pieces in the simulator."""
-    hidden = shop.hidden
-    assert hidden.any() and set(shop.type_key[hidden]) <= {"apple", "mango", "soap"}
-    s = Session()
-    shown = [p for sec in shop.home(s)["sections"] for p in sec["products"]]
-    shown += shop.search(s, "apple")["products"] + shop.search(s, "mango")["products"]
-    shown += shop.category(s, "fruits_vegetables")["products"]
-    assert not any(hidden[p["id"]] for p in shown)
-    assert not set(shop.title[hidden]) & set(shop.vocab()["titles"])
-    with pytest.raises(ValueError):
-        shop.product(s, int(np.flatnonzero(hidden)[0]))
+    """A catalogue from the fixed simulator hides nothing; one with the artifacts-v2 bug hides exactly the
+    mis-priced packs (apple 1 kg priced by grams-per-piece), never the correct ones."""
+    from demo.shop import mispriced
+    assert not shop.hidden.any()
+    broken = shop.p.copy()
+    big_apples = (broken.type_key == "apple") & (broken.size_unit == "g")
+    assert big_apples.any()
+    broken.loc[big_apples, "price"] *= 150          # what the old size ratio (1000 g / 4 pc) did
+    hidden = mispriced(broken)
+    assert (hidden == big_apples.to_numpy()).all()
 
 
 def test_price_sort_stays_within_the_query_type(shop):
