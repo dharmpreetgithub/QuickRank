@@ -1,8 +1,24 @@
 # Public demo (Streamlit Community Cloud)
 
-**Live:** https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app (deployed by the owner from branch
-`dev/streamlit-demo`, 25 Dec 2026; catalog search and the dark-store tab were checked in a browser the
-same day).
+**Live:** https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app, deployed by the owner from branch `main` (file `demo/streamlit_app.py`) on
+25 Dec 2026. This is the only public deployment: the FastAPI API is not publicly deployed.
+
+**Checked in a browser on the live app (25–26 Dec 2026):** Amazon catalog search, dark-store search with
+query rewriting and typo correction, out-of-stock substitutes, the out-of-stock → reset flow and the About
+page.
+
+**Reboot and recovery test (26 Dec 2026).** The owner rebooted the app from share.streamlit.io and the
+first visit afterwards was observed:
+
+- The reboot starts the app on a fresh disk, so the first visitor saw "First start: downloading the
+  artifacts-v2 model release" followed by "Release verified (1,318,098,891 bytes, 13 s)", the exact size
+  of the release, checked against its SHA-256.
+- The next visit showed no download and loaded in under 7 s: the verified copy was reused. A fresh visit
+  before the reboot also reused it.
+- After the reboot: "wireless earbuds for running" (316 candidates, 31 ms) and "usb c cable 6 ft" (341
+  candidates, 46 ms) on the catalog; "doodh 1 litre" → milk, 1000 ml, and "amul buter 500g" → amul
+  butter (buter → butter), 500 g, in the dark store. Setting "Neeldhara Garlic Butter 500 g" out of stock
+  removed it from the results and listed two in-stock substitutes; "Reset this store" restored it.
 
 **What it is.** A Streamlit page (`demo/streamlit_app.py`) that runs QuickRank's two engines in-process and
 lets anyone search them. It is the *public demo only*. **It does not expose the FastAPI API.** The service
@@ -108,20 +124,21 @@ truncated file from an older version and 4 concurrent builds; after each, result
 
 ## Deploying it
 
-The live app was deployed this way from `dev/streamlit-demo`; for a new deployment use `main`.
+The live app was deployed this way from `main`.
 
 1. Sign in at share.streamlit.io with the GitHub account that owns the repository (no payment card).
-2. **Create app**: repository `dharmpreetgithub/QuickRank`, the branch to serve (`main` once merged; the
-   review branch works too), main file `demo/streamlit_app.py`. Under Advanced settings pick Python 3.13
+2. **Create app**: repository `dharmpreetgithub/QuickRank`, branch `main`, main file
+   `demo/streamlit_app.py`. Under Advanced settings pick Python 3.13
    if it is offered (the pins were tested with 3.13). Deploy.
 3. Streamlit installs `demo/requirements.txt` (the root requirements without PyTorch and uvicorn), and on
    first start the app downloads and verifies `artifacts-v2`. Later pushes to `main` redeploy automatically.
 
-### Moving the live app to `main` (after the PR is merged)
+### Moving the app to another branch (how the move to `main` was done)
 
 Community Cloud identifies an app by its repository, branch and main file, and has no setting to change
 the branch of an existing app. Changing those coordinates without preparation can lose admin access to the
-old app. So, in this order:
+old app. The move from `dev/streamlit-demo` to `main` followed these steps; steps 1–3 and 5 are done,
+steps 4 and 6 wait for the owner's approval (the old app still runs from `dev/streamlit-demo`):
 
 1. Merge the PR and wait for CI on `main` to pass. The current app keeps running from `dev/streamlit-demo`.
 2. On share.streamlit.io, **Create app** with repository `dharmpreetgithub/QuickRank`, branch `main`, main

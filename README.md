@@ -1,13 +1,14 @@
 # QuickRank
 
-[![ci](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml/badge.svg?branch=dev/v2)](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml)
+[![ci](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml)
 
 **Product search for 10-minute grocery delivery.** QuickRank understands how people actually type
 (`pyaaz 1kg`, `doodh`, `mlik`), finds candidates with keyword and embedding search, ranks them with
 LambdaMART for the individual shopper, and never shows what the shopper's dark store can't deliver right now.
 
 The same retrieval-and-ranking stack is evaluated on **real Amazon search data** (1.2M products, human
-relevance labels) and served as a FastAPI product with a live demo UI.
+relevance labels) and built as a FastAPI service (implemented and CI-tested in Docker, not publicly deployed) with a
+public Streamlit demo: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app.
 
 | | Result | Data |
 |---|---|---|
@@ -83,8 +84,8 @@ These came out of testing on real data, and each changed the design:
 | Tests (62) and lint | passing | GitHub Actions `ci` |
 | Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
 | Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
-| Public demo (Streamlit) | **live**: https://quickrank-r5czce65z5kqykfnatg4lx.streamlit.app (from branch `dev/streamlit-demo`) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
-| Live API | not deployed | Hugging Face requires PRO for Docker Spaces (HTTP 402). Every no-card host is too small for its 3.7 GB, and the Azure for Students sign-up failed, so the Azure deploy job stays dormant (DEPLOYMENT.md) |
+| Public demo (Streamlit) | **live**: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app (deployed from `main`; reboot recovery tested 26 Dec 2026) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
+| FastAPI API | implemented, CI-tested in Docker, **not publicly deployed** | Hugging Face requires PRO for Docker Spaces (HTTP 402). Every no-card host is too small for its 3.7 GB, and the Azure for Students sign-up failed, so the Azure deploy job stays dormant (DEPLOYMENT.md) |
 
 ## Run it
 
