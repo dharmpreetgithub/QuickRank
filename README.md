@@ -83,7 +83,7 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (74) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
+| Tests (88) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
 | Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
 | Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
 | Public demo (Streamlit) | **live**: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app (deployed from `main`; reboot recovery tested 26 Dec 2026) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
@@ -94,7 +94,7 @@ These came out of testing on real data, and each changed the design:
 ```bash
 pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
-make test                     # 74 tests, ~2 min (builds a small simulated world)
+make test                     # 88 tests, ~2 min (builds a small simulated world)
 export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
 make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)
@@ -129,6 +129,11 @@ demo/              Streamlit public demo: storefront UI (storefront/), shop back
   not real-world effect sizes.
 - No pretrained language models were available in the build environment. The published ESCI leaders
   (0.90+) use large pretrained transformers; a cross-encoder for the top 20 is the clear next step.
+- The simulated catalogue in release `artifacts-v2` has a pack-pricing units bug (80 of 3,355 SKUs, e.g.
+  "Apple 1 kg" at Rs 16,000+). It is fixed in the simulator code with regression tests and a catalogue
+  validator ([docs/CATALOG_VALIDATION.md](docs/CATALOG_VALIDATION.md)); the simulator models have not yet
+  been retrained on the corrected world, so the simulator metrics above are from the world with the bug.
+  The ESCI results are unaffected (real Amazon data, no prices).
 - The demo runs a single worker with in-memory stock; SQLite is not durable across container restarts.
   DESIGN §8 lists what changes for multiple workers and regions.
 

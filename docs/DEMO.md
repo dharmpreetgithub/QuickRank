@@ -55,9 +55,18 @@ After both browser runs the local server used 431 MB RSS.
 scales a pack's price by its size divided by the type's first listed size. Three types list sizes in two
 units, so grams were divided by pieces: "Apple 1 kg" came out at Rs 11,636–27,267 (25 SKUs), "Mango 6 pc"
 at Rs 1–2 (26) and "Bathing Soap 4 pc" at Rs 2–4 (29). The storefront hides these 80 SKUs (`mispriced()` in
-`demo/shop.py`) instead of inventing prices; the models and evaluation reports are unchanged. Price is one
-of the ranking features, so the proper fix is a corrected simulator, a re-run of the pipeline and a new
-release, which has not been done.
+`demo/shop.py`, which hides whatever `quickrank/data/catalog_checks.py` reports as an error) instead of
+inventing prices; the models and evaluation reports are unchanged.
+
+*Fixed in code (branch `dev/pricing-fix`), not yet in a release.* `quickrank/data/pricing.py` converts
+pieces with each type's declared piece weight (`PIECE_SIZE`: apple 180 g, mango 250 g, soap bar 100 g) and
+raises `UnitMismatch` instead of comparing grams with pieces. Tissue packs were changed from "100 pc" to
+"12 pc" (a 100-roll pack at Rs 1,600–2,600 is not a quick-commerce SKU; this is a realism change, not a
+units bug). The corrected simulator gives the same 3,355 products with 97.1% of prices unchanged, and the
+catalogue checks find no issues ([CATALOG_VALIDATION.md](CATALOG_VALIDATION.md)). Price is a ranking
+feature (`log_price`, `price_z_in_type`) and part of substitute scoring, so the shipped simulator models
+should be retrained and re-evaluated on the corrected world and published as a new release; until then the
+simulator metrics describe the world with the bug.
 
 **What it is.** A Streamlit page (`demo/streamlit_app.py`) that runs QuickRank's two engines in-process and
 lets anyone search them. It is the *public demo only*. **It does not expose the FastAPI API.** The service
