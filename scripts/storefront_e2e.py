@@ -77,6 +77,7 @@ def main() -> int:
         check("header: logo and delivery chip don't overlap", logo["x"] + logo["width"] <= loc["x"] + 1)
         eta = pg.locator(".qr-loc-eta").bounding_box()
         check("header: delivery chip fits", eta["x"] >= loc["x"] - 1)
+        check("header: side margin", logo["x"] >= 8)
 
         # shelf arrow scrolls
         track = pg.locator(".qr-shelf-track").first

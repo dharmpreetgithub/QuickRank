@@ -365,7 +365,7 @@
 @media (max-width: 760px) {
   .qr-wrap { padding: 0 14px; }
   .qr-header-in { grid-template-columns: auto 1fr auto auto; grid-template-areas: "logo loc profile cart" "search search search search"; height: auto;
-    padding: 10px 0; gap: 10px 12px; }
+    padding: 10px 14px; gap: 10px 12px; }
   .qr-logo { grid-area: logo; } .qr-loc { grid-area: loc; justify-self: end; } .qr-search { grid-area: search; }
   .qr-cartbtn { grid-area: cart; min-width: 0; padding: 0 12px; height: 42px; }
   .qr-cartbtn .qr-cart-lines { display: none; }
