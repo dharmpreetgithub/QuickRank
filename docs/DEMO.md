@@ -29,7 +29,7 @@ The live app keeps the tabbed page until this branch is merged into `main`.
 | On screen | Source |
 |---|---|
 | Search results, typo and Hinglish handling, pack sizes, ranking, substitutes, "Picked for you" | **real models** from `artifacts-v2` (`SearchEngine`: hybrid retrieval, click-debiased LambdaMART, stock-aware rules) |
-| Grocery products, brands, prices, pack sizes | **simulated** catalogue of 3,355 SKUs (no real prices or MRPs, so no discounts are shown) |
+| Grocery products, brands, prices, pack sizes | **simulated** catalogue of 3,355 SKUs (no real prices or MRPs, so no discounts are shown). 80 of them are not listed in the storefront: see "Known simulator bug" below |
 | Stores, stock, "only N left", bestsellers, shoppers' histories | **simulated** (24 dark stores, 4,000 simulated shoppers' logs) |
 | Delivery time and fee, checkout, order number | **simulated**, labelled on screen; no order, payment or delivery happens |
 | "From the Amazon catalogue" results under each search | **real data**: 1,215,854 ESCI products ranked by `LiteCatalogEngine`; view only, because the dataset has no prices or images |
@@ -44,12 +44,20 @@ and returns the next view; the cart and all totals are computed in Python. Sugge
 the catalogue's real product, brand and type names in the browser; the search itself runs on the server,
 350 ms after typing stops or on Enter. The "Hosted with Streamlit" badge of Community Cloud remains.
 
-Testing: `tests/test_shop.py` (10 tests: stock-aware results, filters, sorting, cart limits and totals,
+Testing: `tests/test_shop.py` (12 tests: stock-aware results, filters, sorting, cart limits and totals,
 store switch with swap, demo order, event validation); `scripts/demo_smoke.py` (release download, app start
-and a scripted visitor session on the real release); `scripts/storefront_e2e.py` (40 checks in headless
+and a scripted visitor session on the real release); `scripts/storefront_e2e.py` (44 checks in headless
 Chrome at 1280 px and 375 px: every control, filters, sorting, cart steppers including rapid clicks,
 store and shopper switching, checkout, recent searches, and no JavaScript errors). CI runs all three.
 After both browser runs the local server used 431 MB RSS.
+
+**Known simulator bug (found testing the live storefront, 27 Dec 2026).** `quickrank/data/simulator.py`
+scales a pack's price by its size divided by the type's first listed size. Three types list sizes in two
+units, so grams were divided by pieces: "Apple 1 kg" came out at Rs 11,636–27,267 (25 SKUs), "Mango 6 pc"
+at Rs 1–2 (26) and "Bathing Soap 4 pc" at Rs 2–4 (29). The storefront hides these 80 SKUs (`mispriced()` in
+`demo/shop.py`) instead of inventing prices; the models and evaluation reports are unchanged. Price is one
+of the ranking features, so the proper fix is a corrected simulator, a re-run of the pipeline and a new
+release, which has not been done.
 
 **What it is.** A Streamlit page (`demo/streamlit_app.py`) that runs QuickRank's two engines in-process and
 lets anyone search them. It is the *public demo only*. **It does not expose the FastAPI API.** The service

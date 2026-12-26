@@ -45,7 +45,9 @@ class Shop:
         self.b = bundle
         self.eng = bundle.engine
         self.p = bundle.products
-        self.qty = base_qty                        # (n_stores, n_products), read-only
+        self.hidden = mispriced(bundle.products)   # simulator pricing bug, see mispriced()
+        self.qty = base_qty.copy()                 # (n_stores, n_products), read-only
+        self.qty[:, self.hidden] = 0
         self.stores = stores
         self.personas = personas
         self.catalog = catalog                     # LiteCatalogEngine or None
@@ -65,7 +67,8 @@ class Shop:
         self.buys = np.asarray(self.eng.stats.buys, float)
         self._vocab = None
         self.store_meta = [{"id": int(i), "name": n.split(",")[0], "city": n.split(", ", 1)[-1],
-                            "in_stock": int((base_qty[int(i)] > 0).sum())} for i, n in sorted(stores.items())]
+                            "in_stock": int((self.qty[int(i)] > 0).sum())} for i, n in sorted(stores.items())]
+        self.n_shown = int((~self.hidden).sum())
         self.metrics: dict = {}
 
     # ---- UI events ------------------------------------------------------------------------------------
@@ -168,7 +171,7 @@ class Shop:
         if self._vocab is None:
             types = sorted(set(self.type))
             brands = sorted(set(self.brand))
-            titles = sorted(set(self.title))
+            titles = sorted(set(self.title[~self.hidden]))
             self._vocab = {"types": types, "brands": brands, "titles": titles,
                            "categories": [{"key": c, "display": self.cat_display[c]} for c in CATEGORY_ORDER]}
         return self._vocab
@@ -271,7 +274,7 @@ class Shop:
         if key not in self.cat_display:
             raise ValueError("unknown category")
         stock = self.in_stock(s.store)
-        ids = np.flatnonzero(self.cat == key)
+        ids = np.flatnonzero((self.cat == key) & ~self.hidden)
         ids = ids[np.argsort(-self.buys[ids], kind="stable")]
         ids = self._filter(ids, filters or {}, stock)
         ids = self._sort(ids, sort, stock)
@@ -282,6 +285,8 @@ class Shop:
 
     def product(self, s: Session, pid: int) -> dict:
         pid = int(pid)
+        if self.hidden[pid]:
+            raise ValueError("this product is not listed in the demo")
         stock = self.in_stock(s.store)
         same = np.flatnonzero(self.type_id == self.type_id[pid])
         same = [int(i) for i in same[np.argsort(-self.buys[same], kind="stable")] if i != pid and stock[i]][:10]
@@ -308,10 +313,20 @@ class Shop:
         rank = {int(i): n for n, i in enumerate(ids)}
         flt = filters or {}
         ids = self._filter(ids, flt, stock)
+        # Sorting by price would pull the weak tail matches (mango, ketchup... for "onion") to the top. When the
+        # top results agree on one product type, price sorts stay within that type and say how many are left out.
+        scope = None
+        if sort != "relevance" and len(ids):
+            top = [self.type_id[i] for i in ids[:10]]
+            focus = max(set(top), key=top.count)
+            if top.count(focus) >= 6:
+                keep = self.type_id[ids] == focus
+                scope = {"type": self.type[ids[keep][0]], "left_out": int((~keep).sum())}
+                ids = ids[keep]
         ids = self._sort(ids, sort, stock, rank)
         shown = {int(i) for i in ids}
         unavailable = []
-        for pid in [int(i) for i in r.unavailable_exact if int(i) not in shown][:3]:
+        for pid in [int(i) for i in r.unavailable_exact if int(i) not in shown and not self.hidden[int(i)]][:3]:
             unavailable.append({"product": self.card(pid, s.store, s.cart.get(pid, 0)),
                                 "substitutes": self.cards(self.eng.substitutes(pid, stock, 3), s)})
         cats = self.b.retrieval["categories"]
@@ -319,9 +334,9 @@ class Shop:
                   "size": f"{pq.size.value:g} {pq.size.unit}" if pq.size is not None else None,
                   "category": self.cat_display.get(cats[pq.category_id]) if pq.category_id is not None else None}
         interp["changed"] = bool(interp["corrections"]) or pq.rewritten.lower() != q.lower()
-        base = [int(i) for i in np.asarray(r.ids, int)]
+        base = [int(i) for i in np.asarray(r.ids, int) if not self.hidden[int(i)]]
         out = {"page": "search", "query": q, "interpretation": interp, "sort": sort, "filters": flt,
-               "products": self.cards(ids, s), "unavailable": unavailable,
+               "products": self.cards(ids, s), "unavailable": unavailable, "sort_scope": scope,
                "facets": {"categories": sorted({self.cat_display[self.cat[i]] for i in base}),
                           "brands": sorted({self.brand[i] for i in base})},
                "engine": {"name": "dark store · hybrid retrieval + click-debiased LambdaMART",
@@ -369,6 +384,20 @@ class Shop:
         else:
             key = [(not stock[i], self.unit_price(int(i))) for i in ids]
         return ids[sorted(range(len(ids)), key=lambda j: key[j])] if len(ids) else ids
+
+
+def mispriced(products) -> np.ndarray:
+    """Products whose simulated price is wrong because of a units bug in the simulator (release artifacts-v2).
+
+    quickrank/data/simulator.py scales a pack's price by size / first listed size; when a type lists sizes in
+    different units (apple: "4 pc" and "1 kg"), that compares grams with pieces and multiplies the price by
+    ~250 (Apple 1 kg at Rs 11,636-27,267). The storefront hides these rather than invent a price. The models
+    were trained on this world, so the proper fix is a new simulator run and release."""
+    from quickrank.data.catalog_spec import CATALOG_SPEC
+    from quickrank.text.normalize import Size
+    first_unit = {spec[0]: Size.of(*spec[3][0]).unit for specs in CATALOG_SPEC.values() for spec in specs}
+    unit = products.size_unit.to_numpy(object)
+    return np.array([first_unit.get(t, u) != u for t, u in zip(products.type_key, unit)], bool)
 
 
 # ---- loading the release ------------------------------------------------------------------------------

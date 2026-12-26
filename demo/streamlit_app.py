@@ -106,7 +106,7 @@ def payload(sh, sess) -> dict:
         "ack": st.session_state.qr_ack,
         "vocab": sh.vocab() if send_vocab else None,
         "vocab_categories": sh.vocab()["categories"],
-        "meta": {"build": BUILD, "stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": len(sh.title),
+        "meta": {"build": BUILD, "stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": sh.n_shown,
                  "personas": {k: {"label": v["label"], "purchases": v["purchases"]} for k, v in sh.personas.items()}},
         "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent)},
         "cart": sh.cart_view(sess), "cart_qty": {str(k): v for k, v in sess.cart.items()},

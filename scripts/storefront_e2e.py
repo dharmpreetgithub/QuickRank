@@ -131,6 +131,15 @@ def main() -> int:
         check("filter: under 100", all(x <= 100 for x in prices))
         pg.click(".qr-toolbar [data-f=max_price]"); idle()
         shot("04_filters")
+        search("onion")
+        pg.select_option(".qr-toolbar [data-change=sort]", "price_desc"); idle()
+        titles = pg.locator(".qr-page > .qr-grid .qr-card-title").all_inner_texts()
+        check("sort: price sort stays within onions", titles and all("onion" in t.lower() for t in titles)
+              and pg.locator(".qr-scope").count() == 1)
+        check("no simulator mis-priced items shown", max(grid_prices()) < 3000)
+        pg.click(".qr-scope [data-act=relevance]"); idle()
+        check("sort: back to relevance", pg.locator(".qr-scope").count() == 0)
+        search("doodh 1 litre")
 
         # cart: add, increment, decrement
         pg.locator(".qr-page > .qr-grid .qr-add").first.click(); idle()
@@ -155,6 +164,7 @@ def main() -> int:
 
         # category page with type sidebar
         pg.click(".qr-crumbs [data-act=category]"); idle()
+        check("search box cleared after leaving search", pg.input_value(".qr-search input") == "")
         shot("06_category")
         check("category: sidebar", pg.locator(".qr-side button").count() > 2)
         pg.locator(".qr-side button").nth(1).click(); idle()

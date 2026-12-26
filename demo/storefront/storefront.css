@@ -103,6 +103,8 @@
 .qr-cartbtn .qr-cart-lines { text-align: left; line-height: 1.15; font-size: 13px; }
 .qr-cartbtn .qr-cart-lines b { display: block; font-size: 14px; }
 .qr-cart-badge { display: none; }
+.qr-scope { margin: -4px 0 12px; }
+.qr-scope .qr-link { font-size: inherit; padding: 0; }
 .qr-search input::-webkit-search-cancel-button, .qr-search input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
 .qr-progress { position: absolute; left: 0; bottom: -1px; height: 3px; width: 0; background: var(--qr-saffron);
   opacity: 0; transition: opacity .2s; }

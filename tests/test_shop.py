@@ -145,3 +145,28 @@ def test_every_product_type_has_its_own_illustration(shop):
     keys = set(re.findall(r"^\s{2}(\w+):", body, re.M))
     assert set(shop.type_key) <= keys, set(shop.type_key) - keys
     assert shop.card(0, 0)["type_key"] == shop.type_key[0]
+
+
+def test_mispriced_simulator_items_are_never_shown(shop):
+    """apple 1 kg, mango 6 pc and soap 4 pc were priced by comparing grams with pieces in the simulator."""
+    hidden = shop.hidden
+    assert hidden.any() and set(shop.type_key[hidden]) <= {"apple", "mango", "soap"}
+    s = Session()
+    shown = [p for sec in shop.home(s)["sections"] for p in sec["products"]]
+    shown += shop.search(s, "apple")["products"] + shop.search(s, "mango")["products"]
+    shown += shop.category(s, "fruits_vegetables")["products"]
+    assert not any(hidden[p["id"]] for p in shown)
+    assert not set(shop.title[hidden]) & set(shop.vocab()["titles"])
+    with pytest.raises(ValueError):
+        shop.product(s, int(np.flatnonzero(hidden)[0]))
+
+
+def test_price_sort_stays_within_the_query_type(shop):
+    s = Session()
+    rel = shop.search(s, "onion")
+    v = shop.search(s, "onion", sort="price_desc")
+    if v["sort_scope"] is None:
+        pytest.skip("results in this fixture don't agree on one type")
+    assert v["sort_scope"]["type"] == "Onion" and all(p["type"] == "Onion" for p in v["products"])
+    assert len(v["products"]) + v["sort_scope"]["left_out"] == len(rel["products"])
+    assert rel["sort_scope"] is None

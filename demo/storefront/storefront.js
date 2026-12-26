@@ -196,7 +196,7 @@ function controller(root) {
           ${u.substitutes.length ? `<div class="qr-grid">${u.substitutes.map(card).join("")}</div>` : "<p class='qr-count'>No close substitute in stock.</p>"}</div></div>`).join("")}</div>` : "";
     return `${changed}
       <div class="qr-section-h" style="margin-top:4px"><div><h2>In stock at ${esc(store.name)}</h2><p>${v.products.length} products · ranked for ${esc(S.data.meta.personas[S.data.state.persona].label.toLowerCase())}</p></div><span class="qr-tag-sim">SIMULATED STORE</span></div>
-      ${filterBar(v, "search")}${results}${unav}${amazon(v.amazon)}`;
+      ${filterBar(v, "search")}${v.sort_scope ? `<div class="qr-note qr-scope">Sorted within ${esc(v.sort_scope.type.toLowerCase())} only; ${v.sort_scope.left_out} other matches are not shown. <button class="qr-link" data-act="relevance">Sort by relevance</button> to see everything.</div>` : ""}${results}${unav}${amazon(v.amazon)}`;
   }
 
   function amazon(a) {
@@ -412,6 +412,8 @@ function controller(root) {
     if (S.lastPage !== null && S.lastPage !== key) window.scrollTo({ top: 0 });   // new page, not a refresh
     S.lastPage = key;
     if (v.page === "search" && document.activeElement !== input && input.value !== v.query) input.value = v.query;
+    if (v.page !== "search" && S.lastShown === "search" && document.activeElement !== input) input.value = "";   // left search
+    S.lastShown = v.page;
     $(".qr-search-clear").hidden = !input.value;
     renderLayer();
     renderSuggest();
@@ -500,6 +502,7 @@ function controller(root) {
       case "toggle": { const f = { ...(v.filters || {}) }; const k = el.dataset.f; if (f[k]) delete f[k]; else f[k] = k === "max_price" ? 100 : true; send("refine", { sort: v.sort, filters: f }); break; }
       case "ftype": { const f = { ...(v.filters || {}) }; if (el.dataset.type) f.type = el.dataset.type; else delete f.type; send("refine", { sort: v.sort, filters: f }); break; }
       case "clearfilters": send("refine", { sort: v.sort, filters: {} }); break;
+      case "relevance": send("refine", { sort: "relevance", filters: v.filters || {} }); break;
     }
   });
 
