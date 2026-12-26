@@ -44,9 +44,9 @@ and returns the next view; the cart and all totals are computed in Python. Sugge
 the catalogue's real product, brand and type names in the browser; the search itself runs on the server,
 350 ms after typing stops or on Enter. The "Hosted with Streamlit" badge of Community Cloud remains.
 
-Testing: `tests/test_shop.py` (9 tests: stock-aware results, filters, sorting, cart limits and totals,
+Testing: `tests/test_shop.py` (10 tests: stock-aware results, filters, sorting, cart limits and totals,
 store switch with swap, demo order, event validation); `scripts/demo_smoke.py` (release download, app start
-and a scripted visitor session on the real release); `scripts/storefront_e2e.py` (34 checks in headless
+and a scripted visitor session on the real release); `scripts/storefront_e2e.py` (37 checks in headless
 Chrome at 1280 px and 375 px: every control, filters, sorting, cart steppers including rapid clicks,
 store and shopper switching, checkout, recent searches, and no JavaScript errors). CI runs all three.
 After both browser runs the local server used 431 MB RSS.
