@@ -1,0 +1,183 @@
+{
+ "spec_problems": [],
+ "reports": [
+  {
+   "catalogue": "release artifacts-v2",
+   "products": 3355,
+   "products_with_errors": 80,
+   "products_with_warnings_only": 10,
+   "price_min": 1.0,
+   "price_max": 27267.0,
+   "by_type_check": [
+    {
+     "type": "apple",
+     "check": "pack_unit_price",
+     "severity": "error",
+     "count": 17
+    },
+    {
+     "type": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "count": 25
+    },
+    {
+     "type": "apple",
+     "check": "unit_price_outlier",
+     "severity": "error",
+     "count": 25
+    },
+    {
+     "type": "mango",
+     "check": "pack_order",
+     "severity": "error",
+     "count": 21
+    },
+    {
+     "type": "mango",
+     "check": "price_range",
+     "severity": "warn",
+     "count": 26
+    },
+    {
+     "type": "mango",
+     "check": "unit_price_outlier",
+     "severity": "error",
+     "count": 26
+    },
+    {
+     "type": "soap",
+     "check": "pack_order",
+     "severity": "error",
+     "count": 25
+    },
+    {
+     "type": "soap",
+     "check": "price_range",
+     "severity": "warn",
+     "count": 29
+    },
+    {
+     "type": "soap",
+     "check": "unit_price_outlier",
+     "severity": "error",
+     "count": 29
+    },
+    {
+     "type": "tissues",
+     "check": "price_range",
+     "severity": "warn",
+     "count": 10
+    }
+   ],
+   "examples": [
+    {
+     "product_id": 902,
+     "title": "Gauganga Shimla Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 16510 is above Rs 2000"
+    },
+    {
+     "product_id": 904,
+     "title": "Gauganga Green Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 16430 is above Rs 2000"
+    },
+    {
+     "product_id": 906,
+     "title": "Gauganga Fuji Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 16543 is above Rs 2000"
+    },
+    {
+     "product_id": 908,
+     "title": "Gaunaturals Shimla Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 11636 is above Rs 2000"
+    },
+    {
+     "product_id": 909,
+     "title": "Gaunaturals Kinnaur Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 14152 is above Rs 2000"
+    },
+    {
+     "product_id": 911,
+     "title": "Gaunaturals Green Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 13492 is above Rs 2000"
+    },
+    {
+     "product_id": 912,
+     "title": "Gaunaturals Fuji Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 14405 is above Rs 2000"
+    },
+    {
+     "product_id": 914,
+     "title": "Urjadhara Shimla Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 15864 is above Rs 2000"
+    },
+    {
+     "product_id": 916,
+     "title": "Urjadhara Kinnaur Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 12648 is above Rs 2000"
+    },
+    {
+     "product_id": 918,
+     "title": "Urjadhara Green Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 16091 is above Rs 2000"
+    },
+    {
+     "product_id": 919,
+     "title": "Urjadhara Fuji Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 17226 is above Rs 2000"
+    },
+    {
+     "product_id": 920,
+     "title": "Jivinaturals Shimla Apple 1 kg",
+     "type_key": "apple",
+     "check": "price_range",
+     "severity": "warn",
+     "detail": "Rs 21693 is above Rs 2000"
+    }
+   ]
+  },
+  {
+   "catalogue": "current simulator (build_world, seed 7)",
+   "products": 3355,
+   "products_with_errors": 0,
+   "products_with_warnings_only": 0,
+   "price_min": 9.0,
+   "price_max": 1762.0,
+   "by_type_check": [],
+   "examples": []
+  }
+ ]
+}
