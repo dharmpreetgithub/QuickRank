@@ -609,6 +609,7 @@ function controller(root) {
     update(data, setTrigger) {
       S.send = setTrigger;
       if (data.meta?.build) root.dataset.build = data.meta.build;
+      if (data.meta?.mem) for (const [k, v] of Object.entries(data.meta.mem)) root.dataset["mem" + k.replace(/(^|_)(\w)/g, (_, __, c) => c.toUpperCase())] = v;
       if (data.vocab) S.vocab = data.vocab;
       S.data = data;
       root.dataset.retries = S.retries;

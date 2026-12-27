@@ -35,6 +35,32 @@ _CODE = ("quickrank/storefront/shop.py", "quickrank/assistant", "demo/streamlit_
          "demo/storefront/storefront.js", "demo/storefront/storefront.css")
 
 
+def _memory() -> dict:
+    """This process's memory and the container's limit (Linux), shown on the page as data-rss / data-mem-limit so
+    the deployed footprint can be measured, not guessed."""
+    out = {}
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith(("VmRSS:", "VmHWM:")):
+                out["rss_mb" if line.startswith("VmRSS") else "peak_mb"] = round(int(line.split()[1]) / 1024)
+    except OSError:
+        pass
+    for f in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = Path(f).read_text().strip()
+            if v.isdigit() and int(v) < 1 << 50:
+                out["limit_mb"] = round(int(v) / 2**20)
+            break
+        except OSError:
+            continue
+    try:
+        cur = Path("/sys/fs/cgroup/memory.current").read_text().strip()
+        out["cgroup_mb"] = round(int(cur) / 2**20)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
 def _code_bytes(rel: str) -> bytes:
     p = ROOT / rel
     files = sorted(p.rglob("*.py")) if p.is_dir() else [p] if p.exists() else []
@@ -116,6 +142,7 @@ def payload(sh, sess) -> dict:
         "vocab": sh.vocab() if send_vocab else None,
         "vocab_categories": sh.vocab()["categories"],
         "meta": {"build": BUILD, "stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": sh.n_shown,
+                 "mem": _memory(),
                  "personas": {k: {"label": v["label"], "purchases": v["purchases"]} for k, v in sh.personas.items()}},
         "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent)},
         "cart": sh.cart_view(sess), "cart_qty": {str(k): v for k, v in sess.cart.items()},
