@@ -4,7 +4,7 @@ Usage: QR_DEMO_DATA=/path python scripts/demo_smoke.py [--catalog-queries 200] [
 
 1. Runs the real demo/streamlit_app.py with streamlit.testing AppTest: first start (downloads and verifies
    the release if QR_DEMO_DATA is empty) and renders the storefront without an exception.
-2. Plays a visitor's session through the same event handler the page uses (demo/shop.py Shop.handle, the
+2. Plays a visitor's session through the same event handler the page uses (quickrank/storefront/shop.py Shop.handle, the
    code each UI click reaches): typo + Hinglish search, filters, cart, store switch with substitutes,
    demo checkout, plus Amazon catalogue searches (ESCI test queries when --data is given).
 The UI itself is tested in a real browser by scripts/storefront_e2e.py.
@@ -47,8 +47,8 @@ def main():
         fail(str([e.value for e in at.error]))
     say(phase="first_start", seconds=round(time.time() - t0, 1))
 
-    from demo.shop import Session, load_shop
     from quickrank.serving.catalog_lite import LiteCatalogEngine
+    from quickrank.storefront.shop import Session, load_shop
     data = Path(os.getenv("QR_DEMO_DATA", Path.home() / ".cache" / "quickrank" / "artifacts-v2"))
     shop = load_shop(data, LiteCatalogEngine(str(data / "catalog")))
     s = Session()

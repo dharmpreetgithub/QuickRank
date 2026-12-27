@@ -4,7 +4,7 @@ This page is the *public demo only*. The production interface is the FastAPI ser
 quickrank/serving/app.py (Docker image, CI-tested); it is not exposed by this host.
 
 The page is one custom component (demo/storefront/*: CSS and JS mounted into the page, no iframe). It renders
-a shopping UI and sends every user action here as an event; demo/shop.py answers with the real engines from
+a shopping UI and sends every user action here as an event; quickrank/storefront/shop.py answers with the real engines from
 the published `artifacts-v2` release:
   * dark store (simulated, shoppable): QuickRank's SearchEngine, per-store stock, substitutes;
   * Amazon catalogue (real, 1,215,854 products): LiteCatalogEngine, verified to return the same results as
@@ -31,8 +31,17 @@ DATA = Path(os.getenv("QR_DEMO_DATA", Path.home() / ".cache" / "quickrank" / REL
 UI = Path(__file__).resolve().parent / "storefront"
 # Version of the storefront code, used as a cache key: Streamlit can hot-reload changed files without
 # restarting, and cached objects built from old code must not survive that. Shown on the page as data-build.
-_CODE = ("shop.py", "streamlit_app.py", "storefront/icons.js", "storefront/storefront.js", "storefront/storefront.css")
-BUILD = hashlib.sha256(b"".join((Path(__file__).resolve().parent / f).read_bytes() for f in _CODE)).hexdigest()[:12]
+_CODE = ("quickrank/storefront/shop.py", "quickrank/assistant", "demo/streamlit_app.py", "demo/storefront/icons.js",
+         "demo/storefront/storefront.js", "demo/storefront/storefront.css")
+
+
+def _code_bytes(rel: str) -> bytes:
+    p = ROOT / rel
+    files = sorted(p.rglob("*.py")) if p.is_dir() else [p] if p.exists() else []
+    return b"".join(f.read_bytes() for f in files)
+
+
+BUILD = hashlib.sha256(b"".join(_code_bytes(f) for f in _CODE)).hexdigest()[:12]
 PAGES_UNCACHED = ("checkout", "order", "insights")   # cheap, and must reflect the cart right now
 
 st.set_page_config(page_title="QuickRank · groceries in minutes (demo)", page_icon="🛒", layout="wide",
@@ -65,7 +74,7 @@ def catalog_engine(d: str):
 
 @st.cache_resource(show_spinner="Loading the dark-store engine…")
 def shop(data_dir: str, build: str):
-    from demo.shop import load_shop
+    from quickrank.storefront.shop import load_shop
     return load_shop(Path(data_dir), catalog_engine(str(Path(data_dir) / "catalog")))
 
 
@@ -93,7 +102,7 @@ def view(sh, sess) -> dict:
 
 
 def payload(sh, sess) -> dict:
-    from demo.shop import DELIVERY_MINUTES
+    from quickrank.storefront.shop import DELIVERY_MINUTES
     send_vocab = not st.session_state.get("qr_vocab_sent")
     st.session_state.qr_vocab_sent = True
     try:
@@ -118,7 +127,7 @@ def payload(sh, sess) -> dict:
 def main():
     d = ensure_artifacts()
     sh = shop(str(d), BUILD)
-    from demo.shop import Session
+    from quickrank.storefront.shop import Session
     sess = st.session_state.setdefault("qr_session", Session())
     st.session_state.setdefault("qr_ack", 0)
 

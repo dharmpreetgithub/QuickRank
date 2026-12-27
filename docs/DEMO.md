@@ -39,7 +39,7 @@ The live app keeps the tabbed page until this branch is merged into `main`.
 How it is built: Streamlit stays the host (it is the only free, no-card host with enough memory; a separate
 React frontend would need the FastAPI service hosted, which is not possible for free). The page is one
 Streamlit custom component (`demo/storefront/storefront.js` and `.css`, mounted in the page, no iframe)
-that renders the UI and sends each action as an event. `demo/shop.py` handles the event with the engines
+that renders the UI and sends each action as an event. `quickrank/storefront/shop.py` handles the event with the engines
 and returns the next view; the cart and all totals are computed in Python. Suggestions come instantly from
 the catalogue's real product, brand and type names in the browser; the search itself runs on the server,
 350 ms after typing stops or on Enter. The "Hosted with Streamlit" badge of Community Cloud remains.
@@ -55,7 +55,7 @@ After both browser runs the local server used 431 MB RSS.
 scales a pack's price by its size divided by the type's first listed size. Three types list sizes in two
 units, so grams were divided by pieces: "Apple 1 kg" came out at Rs 11,636–27,267 (25 SKUs), "Mango 6 pc"
 at Rs 1–2 (26) and "Bathing Soap 4 pc" at Rs 2–4 (29). The storefront hides these 80 SKUs (`mispriced()` in
-`demo/shop.py`, which hides whatever `quickrank/data/catalog_checks.py` reports as an error) instead of
+`quickrank/storefront/shop.py`, which hides whatever `quickrank/data/catalog_checks.py` reports as an error) instead of
 inventing prices; the models and evaluation reports are unchanged.
 
 *Fixed in code (branch `dev/pricing-fix`), not yet in a release.* `quickrank/data/pricing.py` converts
