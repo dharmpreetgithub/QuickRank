@@ -255,8 +255,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if settings.redis_url else None
         st.cache = CandidateCache(index_version=settings.model, redis=redis, ttl_s=settings.cache_ttl_s,
                                   metrics=st.metrics)
-        st.inv_writer = BatchWriter(st.conn, db.apply_inventory_events, "inventory", metrics=st.metrics)
-        st.search_log = BatchWriter(st.conn, db.write_online_searches, "search_log", max_queue=20_000,
+        # each writer gets its own connection: two threads must never interleave statements (or a BEGIN) on one
+        dbp = f"{settings.artifacts_dir}/quickrank.db"
+        st.inv_writer = BatchWriter(db.connect(dbp), db.apply_inventory_events, "inventory", metrics=st.metrics)
+        st.search_log = BatchWriter(db.connect(dbp), db.write_online_searches, "search_log", max_queue=20_000,
                                     metrics=st.metrics)
         st.inv_writer.start()
         st.search_log.start()
@@ -275,6 +277,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         await st.inv_writer.drain_and_stop()
         await st.search_log.drain_and_stop()
+        st.inv_writer.conn.close()
+        st.search_log.conn.close()
         if redis:
             await redis.aclose()
         st.conn.close()
