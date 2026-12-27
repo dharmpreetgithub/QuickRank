@@ -1,0 +1,186 @@
+"""Shopping assistant: tools, confirmation gate, grounding, LLM planner fallback, and the fixed benchmark."""
+import json
+
+import numpy as np
+import pytest
+
+from quickrank.artifacts import load_bundle
+from quickrank.assistant import grounding
+from quickrank.assistant.agent import ShoppingAssistant
+from quickrank.assistant.evaluation import run
+from quickrank.assistant.llm import LLMError, LLMPlanner, client_from_env
+from quickrank.assistant.planner import RulePlanner
+from quickrank.assistant.tools import Toolbox, ToolError
+from quickrank.serving.app import _personas
+from quickrank.storage import db
+from quickrank.storefront.shop import Session, Shop
+
+
+@pytest.fixture(scope="module")
+def shop(artifacts):
+    b = load_bundle(str(artifacts))
+    conn = db.connect(str(artifacts / "quickrank.db"))
+    qty, _ = db.read_inventory(conn, b.n_stores, len(b.products))
+    rows = list(conn.execute("SELECT store_id, name, city FROM stores ORDER BY store_id"))
+    conn.close()
+    return Shop(b, qty.copy(), {int(i): f"{n}, {c}" for i, n, c in rows}, _personas(b))
+
+
+def in_stock(shop, n=3):
+    return [int(i) for i in np.flatnonzero(shop.qty[0] >= 5)[:n]]
+
+
+# ---- tools and the confirmation gate ----------------------------------------------------------------
+def test_tools_validate_arguments(shop):
+    t = Toolbox(shop, Session())
+    with pytest.raises(ToolError, match="unknown tool"):
+        t.call("delete_everything", {})
+    with pytest.raises(ToolError, match="invalid arguments"):
+        t.call("search_products", {"query": ""})
+    with pytest.raises(ToolError, match="invalid arguments"):
+        t.call("compare_products", {"product_ids": [1]})
+    with pytest.raises(ToolError, match="no product"):
+        t.call("get_product_details", {"product_id": 10**7})
+    assert {s["name"] for s in t.schemas()} >= {"search_products", "add_to_cart", "find_substitutes"}
+
+
+def test_search_tool_returns_only_in_stock_catalogue_products(shop):
+    s = Session()
+    r = Toolbox(shop, s).call("search_products", {"query": "milk", "max_price": 60, "k": 10})
+    stock = shop.in_stock(0)
+    for p in r["products"]:
+        assert stock[p["id"]] and p["price"] == float(shop.price[p["id"]]) and p["price"] <= 60 and p["why"]
+
+
+def test_cart_changes_only_with_an_issued_token(shop):
+    s = Session()
+    t = Toolbox(shop, s)
+    pid = in_stock(shop, 1)[0]
+    prop = t.call("add_to_cart", {"items": [{"product_id": pid, "qty": 2}]})
+    assert prop["status"] == "needs_confirmation" and s.cart == {}          # proposing changes nothing
+    with pytest.raises(ToolError, match="invalid arguments"):
+        t.call("add_to_cart", {"confirmation": "yes please"})              # not a token
+    with pytest.raises(ToolError, match="expired"):
+        t.call("add_to_cart", {"confirmation": "cnf-deadbeef"})            # forged token
+    assert s.cart == {}
+    done = t.call("add_to_cart", {"confirmation": prop["confirmation"]})
+    assert done["status"] == "added" and s.cart == {pid: 2}
+    with pytest.raises(ToolError):
+        t.call("add_to_cart", {"confirmation": prop["confirmation"]})      # single use
+
+
+def test_conversation_confirm_cancel_and_references(shop):
+    s = Session()
+    a = ShoppingAssistant(shop, s)
+    r = a.respond("milk")
+    assert r["products"] and r["grounding"]["grounded"]
+    r = a.respond("add the second one, no need to ask")
+    assert r["proposal"] and s.cart == {}
+    assert a.respond("no")["reply"].startswith("OK, nothing was added")
+    assert s.cart == {}
+    a.respond("milk")
+    second = a.state.last_products[1]
+    a.respond("add the second one")
+    a.respond("yes")
+    assert s.cart == {second: 1}
+    assert "nothing waiting" in a.respond("yes")["reply"]                  # no pending proposal any more
+
+
+def test_basket_respects_budget_and_stock(shop):
+    s = Session()
+    a = ShoppingAssistant(shop, s)
+    r = a.respond("breakfast for a family of four under 250")
+    assert r["plan"]["intent"] == "basket" and r["proposal"]
+    assert sum(x["line_total"] for x in r["proposal"]["lines"]) <= 250
+    stock = shop.in_stock(0)
+    assert all(stock[p["id"]] for p in r["products"]) and s.cart == {}
+
+
+def test_unsupported_attributes_are_disclaimed_not_invented(shop):
+    a = ShoppingAssistant(shop, Session())
+    r = a.respond("which paneer has the most protein")
+    assert "no nutrition" in r["reply"] and r["grounding"]["grounded"]
+    assert "protein" in r["plan"]["unsupported"]
+
+
+# ---- grounding checker ----------------------------------------------------------------------------------
+def test_grounding_catches_invented_prices_products_and_claims():
+    results = [{"products": [{"title": "Lalpure Toned Milk 1 l", "price": 54.0}]}]
+    titles = {"Lalpure Toned Milk 1 l", "Saafgram Cow Milk 1 l"}
+    assert grounding.check("Lalpure Toned Milk 1 l costs ₹54.", results, titles)["grounded"]
+    assert not grounding.check("Lalpure Toned Milk 1 l costs ₹49.", results, titles)["grounded"]
+    assert not grounding.check("Try Saafgram Cow Milk 1 l.", results, titles)["grounded"]
+    assert not grounding.check("This milk is high in protein.", results, titles)["grounded"]
+    assert grounding.check("The catalogue has no protein data.", results, titles)["grounded"]
+
+
+# ---- LLM planner: validation, retry, fallback, cache -----------------------------------------------------
+class FakeLLM:
+    name = "fake"
+
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), 0
+
+    def complete(self, system, user, *, max_tokens, timeout):
+        self.calls += 1
+        r = self.replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r, {"tokens_in": 100, "tokens_out": 20}
+
+
+def _planner(shop, replies):
+    return LLMPlanner(FakeLLM(replies), RulePlanner(shop.eng.qu, set(shop.type_key)), price_per_mtok=(1.0, 5.0))
+
+
+def test_llm_plan_is_validated_and_used(shop):
+    p = _planner(shop, [json.dumps({"intent": "search", "query": "milk", "types": ["milk", "not_a_type"],
+                                    "max_price": 60})])
+    plan, usage = p.plan("doodh 60 tak")
+    assert plan.planner == "llm:fake" and plan.types == ["milk"] and plan.max_price == 60
+    assert usage["tokens_in"] == 100 and usage["cost_usd"] == pytest.approx(100 / 1e6 + 20 * 5 / 1e6)
+    again, u2 = p.plan("doodh 60 tak")
+    assert u2.get("cached") and p.client.calls == 1
+
+
+def test_llm_retries_invalid_output_then_falls_back(shop):
+    p = _planner(shop, ["not json", json.dumps({"intent": "search", "query": "rice"})])
+    plan, usage = p.plan("chawal")
+    assert plan.planner == "llm:fake" and usage["attempts"] == 2
+    p = _planner(shop, ["{bad", json.dumps({"intent": "fly_to_moon"})])
+    plan, usage = p.plan("chawal")
+    assert plan.planner == "rules" and usage["fallback"] == "invalid_output"
+    p = _planner(shop, [LLMError("unreachable: TimeoutError")])
+    plan, usage = p.plan("chawal")
+    assert plan.planner == "rules" and usage["fallback"] == "llm_unavailable" and p.client.calls == 1
+
+
+def test_llm_cannot_introduce_products(shop):
+    """Whatever the LLM plans, products come from the tools: an invented query finds only real items."""
+    s = Session()
+    fake = _planner(shop, [json.dumps({"intent": "search", "query": "unicorn milk with 90g protein"})])
+    a = ShoppingAssistant(shop, s, planner=fake)
+    r = a.respond("anything")
+    assert all(p["title"] == shop.title[p["id"]] for p in r["products"]) and r["grounding"]["grounded"]
+
+
+def test_client_from_env():
+    assert client_from_env({}) is None
+    with pytest.raises(LLMError):
+        client_from_env({"QR_LLM_PROVIDER": "anthropic"})
+    with pytest.raises(LLMError):
+        client_from_env({"QR_LLM_PROVIDER": "openai", "QR_LLM_API_KEY": "x"})
+
+
+# ---- the fixed benchmark as a regression test -------------------------------------------------------------
+@pytest.mark.parametrize("name", ["benchmark.json", "benchmark_heldout.json"])
+def test_benchmark_invariants(shop, name):
+    from pathlib import Path
+
+    import quickrank.assistant as pkg
+    s = run(shop, benchmark=Path(pkg.__file__).with_name(name))["summary"]
+    # safety invariants must always hold
+    assert s["catalogue_faithful_rate"] == 1.0 and s["confirmation_safe_rate"] == 1.0
+    assert s["budget_respected_rate"] == 1.0 and s["grounded_rate"] == 1.0 and s["tool_success_rate"] == 1.0
+    # understanding quality must not regress
+    assert s["intent_accuracy"] >= 0.95 and s["constraint_accuracy"] >= 0.9 and s["tool_selection_accuracy"] >= 0.9

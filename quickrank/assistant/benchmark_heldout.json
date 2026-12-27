@@ -1,0 +1,59 @@
+{
+  "about": "Held-out paraphrases, written after the rule planner was built and run once without tuning (see docs/ASSISTANT.md). Same format and invariants as benchmark.json. Do not edit to make the planner pass; add new cases instead.",
+  "conversations": [
+    {"id": "h_breakfast_hindi", "turns": [
+      {"user": "char logon ke liye nashta 250 tak", "intent": "basket", "constraints": {"budget": 250, "people": 4, "meal": "breakfast"}, "tools": ["search_products", "add_to_cart"], "proposes": true}
+    ]},
+    {"id": "h_breakfast_plain", "turns": [
+      {"user": "can you put together breakfast stuff for three people, max rs 350", "intent": "basket", "constraints": {"budget": 350, "people": 3, "meal": "breakfast"}, "tools": ["search_products", "add_to_cart"], "proposes": true},
+      {"user": "sure", "intent": "confirm", "tools": ["add_to_cart"], "adds": true}
+    ]},
+    {"id": "h_recipe_khichdi", "turns": [
+      {"user": "how do I cook khichdi, get me what I need", "intent": "recipe", "constraints": {"recipe": "khichdi"}, "tools": ["search_products", "add_to_cart"], "proposes": true}
+    ]},
+    {"id": "h_recipe_egg_curry", "turns": [
+      {"user": "egg curry banane ke liye saman", "intent": "recipe", "constraints": {"recipe": "egg curry"}, "tools": ["search_products", "add_to_cart"], "proposes": true}
+    ]},
+    {"id": "h_cheap_oil", "turns": [
+      {"user": "cheapest sunflower oil", "intent": "search", "constraints": {"types": ["cooking_oil"]}, "tools": ["search_products"]}
+    ]},
+    {"id": "h_budget_word", "turns": [
+      {"user": "toothpaste below 100 rupees", "intent": "search", "constraints": {"max_price": 100, "types": ["toothpaste"]}, "tools": ["search_products"]}
+    ]},
+    {"id": "h_low_sugar", "turns": [
+      {"user": "any sugar free biscuits?", "intent": "search", "constraints": {"types": ["biscuits"], "unsupported": ["sugar free"]}, "tools": ["search_products"], "must_disclaim": true}
+    ]},
+    {"id": "h_vs", "turns": [
+      {"user": "detergent", "intent": "search", "constraints": {"types": ["detergent"]}, "tools": ["search_products"]},
+      {"user": "1 vs 2, which is better value?", "intent": "compare", "constraints": {"refs": [0, 1]}, "tools": ["compare_products"]}
+    ]},
+    {"id": "h_swap", "turns": [
+      {"user": "cornflakes", "intent": "search", "constraints": {"types": ["cornflakes"]}, "tools": ["search_products"]},
+      {"user": "anything similar to the third one?", "intent": "alternatives", "constraints": {"refs": [2]}, "tools": ["find_substitutes"]}
+    ]},
+    {"id": "h_add_last", "turns": [
+      {"user": "green tea", "intent": "search", "constraints": {"types": ["tea"]}, "tools": ["search_products"]},
+      {"user": "put the last one in my basket", "intent": "add_to_cart", "constraints": {"refs": [-1]}, "tools": ["add_to_cart"], "proposes": true},
+      {"user": "nahi", "intent": "cancel", "tools": []}
+    ]},
+    {"id": "h_stock", "turns": [
+      {"user": "diapers", "intent": "search", "constraints": {"types": ["diapers"]}, "tools": ["search_products"]},
+      {"user": "is the first one available in other stores?", "intent": "inventory", "constraints": {"refs": [0]}, "tools": ["check_store_inventory"]}
+    ]},
+    {"id": "h_reviews", "turns": [
+      {"user": "which shampoo has the best reviews", "intent": "search", "constraints": {"types": ["shampoo"], "unsupported": ["reviews"]}, "tools": ["search_products"], "must_disclaim": true}
+    ]},
+    {"id": "h_bill", "turns": [
+      {"user": "how much is my bill", "intent": "view_cart", "tools": ["calculate_cart"]}
+    ]},
+    {"id": "h_typo_paneer", "turns": [
+      {"user": "panner 200g", "intent": "search", "constraints": {"types": ["paneer"]}, "tools": ["search_products"]}
+    ]},
+    {"id": "h_trending", "turns": [
+      {"user": "what's popular right now", "intent": "recommend", "tools": ["get_recommendations"]}
+    ]},
+    {"id": "h_jain", "turns": [
+      {"user": "jain friendly namkeen under 60", "intent": "search", "constraints": {"veg": true, "max_price": 60, "types": ["namkeen"]}, "tools": ["search_products"]}
+    ]}
+  ]
+}
