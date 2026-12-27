@@ -18,6 +18,9 @@ const ICONS = {
 const LOGO = '<svg class="qr-logo-mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#0b7a4b"/><circle cx="19" cy="19" r="9.5" fill="none" stroke="#fff" stroke-width="4"/><path d="M24 24l7 7" stroke="#ffc23d" stroke-width="4.5" stroke-linecap="round"/><path d="M15 21l3-4 2.5 3 2.5-4" stroke="#ffc23d" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const SEARCH_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 const CART_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20.5" r="1.3"/><circle cx="17.5" cy="20.5" r="1.3"/></svg>';
+const SPARK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>';
+const ASK_EXAMPLES = ["Breakfast for a family of four under ₹300", "Ingredients for paneer butter masala",
+  "Find a shampoo under ₹200", "A healthy alternative to chips", "doodh aur bread 100 ke andar"];
 const CLOCK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -75,6 +78,7 @@ function controller(root) {
         <div class="qr-suggest" hidden></div>
       </div>
       <button class="qr-profile" data-act="menu" aria-haspopup="true"></button>
+      <button class="qr-askbtn" data-act="ask_open" aria-label="Ask the QuickRank shopping assistant">${SPARK}<span>Ask</span></button>
       <button class="qr-cartbtn" data-act="cart" aria-label="Open cart"></button>
     </div><div class="qr-progress"></div></header>
     <main class="qr-main"><div class="qr-wrap qr-page"></div></main>
@@ -183,6 +187,8 @@ function controller(root) {
           <span class="qr-banner-cta">Try "wireless earbuds for running"</span>
         </button>
       </div>
+      <div class="qr-askstrip">${SPARK}<b>Ask QuickRank</b><div class="qr-chips">${ASK_EXAMPLES.slice(0, 3).map((x) => `<button class="qr-chip" data-act="ask_example" data-q="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+        <button class="qr-link" data-act="ask_open">Open assistant</button></div>
       <section class="qr-section"><div class="qr-section-h"><div><h2>Shop by category</h2></div></div><div class="qr-cats">${cats}</div></section>
       ${v.sections.map(shelf).join("")}`;
   }
@@ -343,12 +349,53 @@ function controller(root) {
   }
 
   // ---------------------------------------------------------------- overlays
+  function chatMsg(m, isLast) {
+    if (m.role === "user") return `<div class="qr-msg qr-me">${esc(m.text)}</div>`;
+    const prods = (m.products || []).map((p, n) => `<div class="qr-chat-prod">
+        <span class="qr-chat-n">${n + 1}</span>
+        <button class="qr-line-thumb qr-t-${esc(p.category)}" data-act="product" data-pid="${p.id}" aria-label="${esc(p.title)}">${productArt(p)}</button>
+        <div class="qr-chat-pt"><button class="qr-link-plain" data-act="product" data-pid="${p.id}">${esc(p.title)}</button>
+          <div class="qr-line-sub">${rupees(p.price)} · ${p.in_stock ? (p.low_stock ? `only ${p.left} left` : "in stock") : "out of stock here"}</div>
+          ${p.why ? `<div class="qr-why">${p.why.map(esc).join(" · ")}</div>` : ""}</div>
+        <span data-foot="${p.id}" data-p='${esc(JSON.stringify({ id: p.id, in_stock: p.in_stock, left: p.left, title: p.title }))}'>${stepper(p)}</span>
+      </div>`).join("");
+    const prop = m.proposal && isLast && S.data.chat_pending ? `<div class="qr-chat-confirm">
+        <button class="qr-primary qr-small" data-act="ask_yes" data-token="${esc(m.proposal.confirmation || "")}">Yes, add ${m.proposal.lines.length} item${m.proposal.lines.length > 1 ? "s" : ""}</button>
+        <button class="qr-secondary qr-small" data-act="ask_no">No</button></div>` : "";
+    const plan = Object.entries(m.plan || {}).filter(([k]) => !["planner"].includes(k))
+      .map(([k, v]) => `<code>${esc(k)}=${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code>`).join(" ");
+    const steps = (m.trace || []).map((t) => `<li><code>${esc(t.tool)}</code>(${esc(JSON.stringify(t.args))}) → ${t.ok ? esc(t.summary) : "error: " + esc(t.error)} <small>${t.ms} ms</small></li>`).join("");
+    return `<div class="qr-msg qr-bot"><div class="qr-msg-text">${esc(m.text)}</div>${prods ? `<div class="qr-chat-prods">${prods}</div>` : ""}${prop}
+      <details class="qr-how"><summary>How I got this</summary>
+        <div>Planner: <b>${esc(m.plan?.planner || "rules")}</b> (deterministic, no LLM${m.tokens ? "" : ", 0 tokens"}) · ${m.ms} ms · reply ${m.grounded ? "verified against tool results" : "replaced: could not be verified"}</div>
+        <div class="qr-how-plan">${plan || "<code>no constraints</code>"}</div>
+        ${steps ? `<ol>${steps}</ol>` : "<div>No tools needed.</div>"}
+      </details></div>`;
+  }
+  function chatPanel(enter, draft) {
+    const chat = S.data.chat || [];
+    const intro = `<div class="qr-msg qr-bot"><div class="qr-msg-text">I search this store with QuickRank, build baskets within a budget, compare products, find alternatives and check other stores. I only use the store's data: prices and stock are simulated, and there's no nutrition or review data. I'll ask before anything goes into your cart.</div>
+      <div class="qr-chips">${ASK_EXAMPLES.map((x) => `<button class="qr-chip" data-act="ask_example" data-q="${esc(x)}">${esc(x)}</button>`).join("")}</div></div>`;
+    return `<div class="qr-scrim" data-act="ask_close"></div><aside class="qr-drawer qr-chat${enter}" role="dialog" aria-label="Shopping assistant">
+      <div class="qr-drawer-h"><h3>Ask QuickRank</h3><div>${chat.length ? '<button class="qr-link" data-act="ask_clear">Clear</button>' : ""}<button class="qr-x" data-act="ask_close" aria-label="Close assistant">×</button></div></div>
+      <div class="qr-drawer-b qr-chat-log" aria-live="polite">${intro}${chat.map((m, n) => chatMsg(m, n === chat.length - 1)).join("")}
+        ${S.asking ? '<div class="qr-msg qr-bot qr-typing">Searching the store…</div>' : ""}</div>
+      <form class="qr-chat-form" data-form="ask"><input class="qr-chat-input" type="text" maxlength="300" placeholder="e.g. veg breakfast for 2 under ₹200" aria-label="Message the assistant" value="${esc(draft)}" autocomplete="off">
+        <button class="qr-primary qr-small" type="submit" aria-label="Send">Send</button></form>
+    </aside>`;
+  }
+
   function renderLayer() {
     const d = S.data;
     let html = "";
     const enter = (S.drawer && !S.drawerWas) ? " qr-enter" : "";     // animate on open only, not on every update
     const menter = (S.modal && !S.modalWas) ? " qr-enter" : "";
-    S.drawerWas = S.drawer; S.modalWas = S.modal;
+    const center = (S.chat && !S.chatWas) ? " qr-enter" : "";
+    S.drawerWas = S.drawer; S.modalWas = S.modal; S.chatWas = S.chat;
+    const chatInput = layer.querySelector(".qr-chat-input");
+    const draft = chatInput ? chatInput.value : (S.chatDraft || "");
+    const chatFocused = chatInput && document.activeElement === chatInput;
+    if (S.chat) html += chatPanel(center, draft);
     if (S.drawer) {
       const c = d.cart;
       const store = d.meta.stores.find((s) => s.id === d.state.store);
@@ -372,10 +419,16 @@ function controller(root) {
           `<button class="qr-store ${s.id === d.state.store ? "qr-on" : ""}" data-act="setstore" data-store="${s.id}"><b>${esc(s.name)}</b><small>${s.in_stock.toLocaleString("en-IN")} of ${d.meta.n_products.toLocaleString("en-IN")} in stock</small></button>`).join("")}</div></div>`).join("")}
       </div>`;
     }
-    const sc = layer.querySelector(".qr-drawer-b")?.scrollTop || 0;
+    const sc = layer.querySelector(".qr-drawer:not(.qr-chat) .qr-drawer-b")?.scrollTop || 0;
+    const chatN = (S.data.chat || []).length;
     layer.innerHTML = html;
-    const body = layer.querySelector(".qr-drawer-b");
+    const body = layer.querySelector(".qr-drawer:not(.qr-chat) .qr-drawer-b");
     if (body && !enter) body.scrollTop = sc;
+    const log = layer.querySelector(".qr-chat-log");
+    if (log) { if (S.chatSeen !== chatN || center) log.scrollTop = log.scrollHeight; else log.scrollTop = S.chatScroll || 0; }
+    S.chatSeen = chatN;
+    const ci = layer.querySelector(".qr-chat-input");
+    if (ci && (chatFocused || center)) { ci.focus(); ci.setSelectionRange(ci.value.length, ci.value.length); }
   }
 
   function renderMenu() {
@@ -484,8 +537,22 @@ function controller(root) {
     if (!root.contains(e.target) || !e.target.closest(".qr-search")) { if (S.sugg) { S.sugg = false; renderSuggest(); } }
     if (S.menu && !e.target.closest(".qr-profile")) { S.menu = false; renderMenu(); }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (S.drawer || S.modal)) { S.drawer = false; S.modal = null; renderLayer(); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (S.drawer || S.modal || S.chat)) { S.drawer = false; S.modal = null; S.chat = false; renderLayer(); } });
 
+  function askSend(text, confirmation) {
+    text = (text || "").trim();
+    if (!text || S.asking) return;
+    S.asking = true; S.chatDraft = ""; S.chat = true; S.drawer = false;
+    const ci = layer.querySelector(".qr-chat-input"); if (ci) ci.value = "";
+    renderLayer();
+    send("ask", confirmation ? { text, confirmation } : { text });
+  }
+  root.addEventListener("submit", (e) => {
+    const f = e.target.closest("[data-form=ask]");
+    if (!f) return;
+    e.preventDefault();
+    askSend(f.querySelector(".qr-chat-input").value);
+  });
   root.addEventListener("change", (e) => {
     const sel = e.target.closest("[data-change]");
     if (!sel) return;
@@ -507,7 +574,7 @@ function controller(root) {
       case "home": S.drawer = false; S.modal = null; send("nav", { page: "home" }); break;
       case "insights": S.menu = false; S.drawer = false; send("nav", { page: "insights" }); break;
       case "category": send("nav", { page: "category", key: el.dataset.key }); break;
-      case "product": S.drawer = false; send("nav", { page: "product", id: pid }); break;
+      case "product": S.drawer = false; S.chat = false; send("nav", { page: "product", id: pid }); break;
       case "search": runSearch(el.dataset.q); break;
       case "clear": input.value = ""; input.focus(); $(".qr-search-clear").hidden = true; S.sugg = true; renderSuggest(); break;
       case "clearrecent": send("clear_recent"); break;
@@ -516,7 +583,13 @@ function controller(root) {
       case "dec": setQty(pid, cartQty(pid) - 1); break;
       case "remove": setQty(pid, 0); break;
       case "swap": send("swap", { pid }); break;
-      case "cart": S.drawer = true; renderLayer(); break;
+      case "cart": S.chat = false; S.drawer = true; renderLayer(); break;
+      case "ask_open": S.drawer = false; S.modal = null; S.chat = true; renderLayer(); break;
+      case "ask_close": S.chatDraft = layer.querySelector(".qr-chat-input")?.value || ""; S.chat = false; renderLayer(); break;
+      case "ask_example": askSend(el.dataset.q); break;
+      case "ask_yes": askSend("yes", el.dataset.token); break;   // confirms this proposal, not whichever is newest
+      case "ask_no": askSend("no"); break;
+      case "ask_clear": send("ask_clear"); break;
       case "close": S.drawer = false; S.modal = null; renderLayer(); break;
       case "checkout": S.drawer = false; renderLayer(); send("nav", { page: "checkout" }); break;
       case "place": send("place_order"); break;
@@ -536,6 +609,7 @@ function controller(root) {
     update(data, setTrigger) {
       S.send = setTrigger;
       if (data.meta?.build) root.dataset.build = data.meta.build;
+      if (data.meta?.mem) for (const [k, v] of Object.entries(data.meta.mem)) root.dataset["mem" + k.replace(/(^|_)(\w)/g, (_, __, c) => c.toUpperCase())] = v;
       if (data.vocab) S.vocab = data.vocab;
       S.data = data;
       root.dataset.retries = S.retries;
@@ -547,6 +621,7 @@ function controller(root) {
         clearTimeout(S.retryTimer);
         S.optimistic = {};
         root.classList.remove("qr-loading");
+        S.asking = false;
         $(".qr-main").classList.remove("qr-dim");
       }
       render();

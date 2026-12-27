@@ -4,7 +4,7 @@ This page is the *public demo only*. The production interface is the FastAPI ser
 quickrank/serving/app.py (Docker image, CI-tested); it is not exposed by this host.
 
 The page is one custom component (demo/storefront/*: CSS and JS mounted into the page, no iframe). It renders
-a shopping UI and sends every user action here as an event; demo/shop.py answers with the real engines from
+a shopping UI and sends every user action here as an event; quickrank/storefront/shop.py answers with the real engines from
 the published `artifacts-v2` release:
   * dark store (simulated, shoppable): QuickRank's SearchEngine, per-store stock, substitutes;
   * Amazon catalogue (real, 1,215,854 products): LiteCatalogEngine, verified to return the same results as
@@ -31,8 +31,43 @@ DATA = Path(os.getenv("QR_DEMO_DATA", Path.home() / ".cache" / "quickrank" / REL
 UI = Path(__file__).resolve().parent / "storefront"
 # Version of the storefront code, used as a cache key: Streamlit can hot-reload changed files without
 # restarting, and cached objects built from old code must not survive that. Shown on the page as data-build.
-_CODE = ("shop.py", "streamlit_app.py", "storefront/icons.js", "storefront/storefront.js", "storefront/storefront.css")
-BUILD = hashlib.sha256(b"".join((Path(__file__).resolve().parent / f).read_bytes() for f in _CODE)).hexdigest()[:12]
+_CODE = ("quickrank/storefront/shop.py", "quickrank/assistant", "demo/streamlit_app.py", "demo/storefront/icons.js",
+         "demo/storefront/storefront.js", "demo/storefront/storefront.css")
+
+
+def _memory() -> dict:
+    """This process's memory and the container's limit (Linux), shown on the page as data-rss / data-mem-limit so
+    the deployed footprint can be measured, not guessed."""
+    out = {}
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith(("VmRSS:", "VmHWM:")):
+                out["rss_mb" if line.startswith("VmRSS") else "peak_mb"] = round(int(line.split()[1]) / 1024)
+    except OSError:
+        pass
+    for f in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = Path(f).read_text().strip()
+            if v.isdigit() and int(v) < 1 << 50:
+                out["limit_mb"] = round(int(v) / 2**20)
+            break
+        except OSError:
+            continue
+    try:
+        cur = Path("/sys/fs/cgroup/memory.current").read_text().strip()
+        out["cgroup_mb"] = round(int(cur) / 2**20)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def _code_bytes(rel: str) -> bytes:
+    p = ROOT / rel
+    files = sorted(p.rglob("*.py")) if p.is_dir() else [p] if p.exists() else []
+    return b"".join(f.read_bytes() for f in files)
+
+
+BUILD = hashlib.sha256(b"".join(_code_bytes(f) for f in _CODE)).hexdigest()[:12]
 PAGES_UNCACHED = ("checkout", "order", "insights")   # cheap, and must reflect the cart right now
 
 st.set_page_config(page_title="QuickRank · groceries in minutes (demo)", page_icon="🛒", layout="wide",
@@ -65,7 +100,7 @@ def catalog_engine(d: str):
 
 @st.cache_resource(show_spinner="Loading the dark-store engine…")
 def shop(data_dir: str, build: str):
-    from demo.shop import load_shop
+    from quickrank.storefront.shop import load_shop
     return load_shop(Path(data_dir), catalog_engine(str(Path(data_dir) / "catalog")))
 
 
@@ -93,7 +128,7 @@ def view(sh, sess) -> dict:
 
 
 def payload(sh, sess) -> dict:
-    from demo.shop import DELIVERY_MINUTES
+    from quickrank.storefront.shop import DELIVERY_MINUTES
     send_vocab = not st.session_state.get("qr_vocab_sent")
     st.session_state.qr_vocab_sent = True
     try:
@@ -107,18 +142,45 @@ def payload(sh, sess) -> dict:
         "vocab": sh.vocab() if send_vocab else None,
         "vocab_categories": sh.vocab()["categories"],
         "meta": {"build": BUILD, "stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": sh.n_shown,
+                 "mem": _memory(),
                  "personas": {k: {"label": v["label"], "purchases": v["purchases"]} for k, v in sh.personas.items()}},
         "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent)},
         "cart": sh.cart_view(sess), "cart_qty": {str(k): v for k, v in sess.cart.items()},
         "view": page,
+        "chat": st.session_state.get("qr_chat", [])[-24:],
+        "chat_pending": bool(assistant(sh, sess).state.pending),
         "toast": st.session_state.pop("qr_toast", None),
     }
+
+
+def assistant(sh, sess):
+    """One assistant per visitor, sharing the storefront Session (so one cart). Rebuilt if the shop is."""
+    a = st.session_state.get("qr_assistant")
+    if a is None or a.shop is not sh or a.s is not sess:
+        from quickrank.assistant.agent import ShoppingAssistant
+        a = st.session_state.qr_assistant = ShoppingAssistant(sh, sess)
+    return a
+
+
+def ask(sh, sess, text: str, confirmation: str | None = None) -> None:
+    text = text.strip()[:300]
+    if not text:
+        return
+    chat = st.session_state.setdefault("qr_chat", [])
+    chat.append({"role": "user", "text": text})
+    t = assistant(sh, sess).respond(text, confirmation)
+    chat.append({"role": "assistant", "text": t["reply"], "products": t["products"][:8], "proposal": t["proposal"],
+                 "plan": {k: v for k, v in t["plan"].items() if v not in (None, [], {}, "", False)},
+                 "trace": t["trace"], "grounded": t["grounding"]["grounded"], "ms": t["ms"],
+                 "tokens": t["usage"].get("tokens_in", 0) + t["usage"].get("tokens_out", 0)})
+    del chat[:-40]
+    st.session_state.qr_views = {}                     # the cart may have changed: rebuild page views
 
 
 def main():
     d = ensure_artifacts()
     sh = shop(str(d), BUILD)
-    from demo.shop import Session
+    from quickrank.storefront.shop import Session
     sess = st.session_state.setdefault("qr_session", Session())
     st.session_state.setdefault("qr_ack", 0)
 
@@ -131,6 +193,13 @@ def main():
         try:
             if evt.get("type") == "need_vocab":
                 st.session_state.qr_vocab_sent = False
+            elif evt.get("type") == "ask":
+                tok = evt.get("confirmation")
+                ask(sh, sess, str(evt.get("text", "")), str(tok)[:40] if tok else None)
+            elif evt.get("type") == "ask_clear":
+                st.session_state.qr_chat = []
+                assistant(sh, sess).tools.cancel_pending()
+                assistant(sh, sess).state.pending = None
             else:
                 st.session_state.qr_toast = sh.handle(sess, evt)
         except ValueError as e:

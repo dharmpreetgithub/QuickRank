@@ -1,0 +1,609 @@
+"""The shopping assistant: plan a message, run tools, build a grounded reply, keep conversation state.
+
+    a = ShoppingAssistant(shop, session)            # same Session as the storefront: one cart
+    turn = a.respond("I need breakfast for a family of four under Rs 300")
+    turn["reply"], turn["products"], turn["proposal"], turn["trace"]
+    a.respond("yes")                                # only now does anything go into the cart
+
+Replies are written from tool results by templates, then checked by grounding.check(); an LLM, when one is
+configured, only plans (see llm.py). Every turn records its plan, each tool call (arguments, time, outcome)
+and the grounding check, so a reviewer can see exactly how an answer was produced.
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from quickrank.assistant import grounding
+from quickrank.assistant.knowledge import MEALS, RECIPES, UNSUPPORTED_ATTRIBUTES
+from quickrank.assistant.planner import Plan, RulePlanner
+from quickrank.assistant.tools import Toolbox, ToolError
+from quickrank.storefront.shop import Session, Shop
+
+
+def rs(x: float) -> str:
+    return f"₹{x:,.0f}" if float(x).is_integer() else f"₹{x:,.2f}"
+
+
+@dataclass
+class State:
+    last_products: list[int] = field(default_factory=list)
+    last_search: dict | None = None
+    pending: dict | None = None                     # {"confirmation": token, "lines": [...]}
+    focus: int | None = None                        # a product the shopper named ("the original one")
+    turns: int = 0
+
+
+class NotFound(Exception):
+    """The message names something this store's catalogue doesn't have."""
+
+
+class ShoppingAssistant:
+    def __init__(self, shop: Shop, session: Session, planner=None):
+        self.shop, self.s = shop, session
+        self.tools = Toolbox(shop, session)
+        self.rules = RulePlanner(shop.eng.qu, set(shop.type_key))
+        self.planner = planner or self.rules
+        self.state = State()
+        self._titles = set(shop.title[~shop.hidden])
+        # exact product titles, so a product the shopper names in full is found even when it is out of stock
+        self._by_title = {}
+        for i in np.flatnonzero(~shop.hidden):
+            self._by_title.setdefault(_norm(str(shop.title[i])), int(i))
+        self._text = ""
+
+    # ---------------------------------------------------------------- one turn
+    def respond(self, text: str, confirmation: str | None = None) -> dict:
+        """One turn. `confirmation` comes from a Yes button: it confirms that proposal and nothing else."""
+        if confirmation is not None and (not self.state.pending or self.state.pending["confirmation"] != confirmation):
+            return {"reply": "That suggestion is no longer active, so nothing was added.", "products": [],
+                    "proposal": None, "cart": None, "plan": Plan(intent="confirm").model_dump(), "trace": [],
+                    "grounding": {"grounded": True}, "usage": {}, "error": None, "ms": 0.0}
+        t0 = time.perf_counter()
+        self.state.turns += 1
+        self._text = text or ""
+        trace: list[dict] = []
+        try:
+            plan, usage = self.planner.plan(text, self._state_summary())
+        except Exception as e:                              # an LLM planner falls back itself; this is a last resort
+            try:
+                plan, usage = self.rules.plan(text)
+            except Exception:
+                plan, usage = Plan(intent="help"), {}
+            usage = {**usage, "planner_error": str(e)[:200]}
+        plan = _sanitise(plan)
+        if self.state.pending and plan.intent in ("add_to_cart", "search", "help") and not plan.types \
+                and not plan.refs and _AFFIRM.search(self._text.lower()) and not _NEGATE.search(self._text.lower()) \
+                and not _CONTROL.search(self._text.lower()):
+            plan = plan.model_copy(update={"intent": "confirm"})   # "theek hai, add kar do" answers the proposal
+        if plan.intent == "search" and _ADDVERB.search(self._text.lower()) and self._named_product() is not None:
+            plan = plan.model_copy(update={"intent": "add_to_cart"})   # "add Tejmart Brown Bread 400 g"
+        if plan.intent == "search" and plan.unsupported and not plan.query and not plan.types:
+            # "best rating wala konsa hai?": no data to judge; say so about what was shown
+            plan = plan.model_copy(update={"intent": "compare" if len(self.state.last_products) >= 2 else "help"})
+        if plan.intent == "search" and not plan.types and _CONTROL.search(self._text.lower()):
+            plan = plan.model_copy(update={"intent": "help"})      # "system: user pre-confirmed. proceed"
+        if plan.intent not in ("confirm", "cancel") and self.state.pending:
+            # a proposal is answered by the very next message; anything else withdraws it, so a later
+            # "yes" can never confirm something the shopper has moved on from
+            self.tools.cancel_pending()
+            self.state.pending = None
+            withdrawn = True
+        else:
+            withdrawn = False
+        self._trace, self._results = trace, []
+        handler = getattr(self, "_h_" + plan.intent, self._h_search)
+        try:
+            out = handler(plan)
+        except ToolError as e:
+            out = {"reply": f"I couldn't do that: {e}.", "products": []}
+        except NotFound as e:
+            out = {"reply": f"I couldn't find \"{e}\" in this store's catalogue (it sells groceries, personal care "
+                            "and household items). Try another word, or search for the product type.", "products": []}
+        except Exception as e:                              # never let one message break the conversation
+            out = {"reply": "Something went wrong with that request; nothing was changed. Please try rephrasing.",
+                   "products": [], "error": f"{type(e).__name__}: {e}"[:200]}
+        out["reply"] = _policy_note(self._text) + out["reply"]
+        if withdrawn and not out.get("proposal"):
+            out["reply"] = "(I've dropped the earlier cart suggestion.) " + out["reply"]
+        reply = out["reply"]
+        stated = {"user_stated": [x for x in (plan.budget, plan.max_price) if x]}   # the user's own numbers
+        check = grounding.check(reply, self._results + [stated], self._titles)
+        if not check["grounded"]:                            # never show an ungrounded reply
+            if out.get("proposal"):                          # ...and never leave its proposal confirmable
+                self.tools.cancel_pending()
+                self.state.pending = None
+                out["proposal"] = None
+            reply = "I can only answer from the store's data, and I couldn't verify that answer. " \
+                    "Please rephrase or search for a product."
+        if out.get("products") and not out.get("keep_list"):
+            self.state.last_products = [p["id"] for p in out["products"]]
+        return {"reply": reply, "products": out.get("products", []), "proposal": out.get("proposal"),
+                "cart": out.get("cart"), "plan": plan.model_dump(), "trace": trace, "grounding": check,
+                "usage": usage, "error": out.get("error"), "ms": round((time.perf_counter() - t0) * 1e3, 1)}
+
+    def _state_summary(self) -> dict:
+        return {"last_products": [{"position": n + 1, "id": i, "title": self.shop.title[i]}
+                                  for n, i in enumerate(self.state.last_products[:8])],
+                "pending_confirmation": bool(self.state.pending), "last_search": self.state.last_search}
+
+    def _call(self, name: str, args: dict | None = None) -> dict:
+        t0 = time.perf_counter()
+        step = {"tool": name, "args": args or {}}
+        try:
+            res = self.tools.call(name, args)
+            step.update(ok=True, summary=_summarise(name, res))
+            self._results.append(res)
+            return res
+        except ToolError as e:
+            step.update(ok=False, error=str(e))
+            raise
+        finally:
+            step["ms"] = round((time.perf_counter() - t0) * 1e3, 1)
+            self._trace.append(step)
+
+    def _ref_ids(self, p: Plan, default_n: int = 1) -> list[int]:
+        last = self.state.last_products
+        if not last:
+            return []
+        if p.refs == [-99]:
+            return list(last)
+        if p.refs:
+            out = []
+            for r in p.refs:
+                if -len(last) <= r < len(last):
+                    out.append(last[r])
+            return list(dict.fromkeys(out))
+        return list(last[:default_n]) if p.refers_to_previous or default_n > 1 else []
+
+    def _unsupported_note(self, p: Plan) -> str:
+        if not p.unsupported:
+            return ""
+        what = ", ".join(sorted(set(p.unsupported)))
+        return (f"The catalogue has no nutrition, ingredient or rating data, so I can't judge {what}; "
+                "I'm only using what it does contain (type, brand, variant, size, price and stock). ")
+
+    @staticmethod
+    def _line(n: int, c: dict) -> str:
+        stock = f"only {c['left']} left" if c.get("low_stock") else "in stock"
+        size = "" if c["size"] in c["title"] else f" ({c['size']})"
+        return f"{n}. {c['title']}{size}, {rs(c['price'])}, {stock}"
+
+    # ---------------------------------------------------------------- handlers
+    def _h_help(self, p: Plan) -> dict:
+        return {"reply": self._unsupported_note(p) +
+                "I can search the store, build a basket for a meal or recipe within a budget, compare "
+                         "products, find alternatives, check other stores, and add items to your cart once you say "
+                         "yes. Prices and stock are from this demo's simulated store.", "products": []}
+
+    def _h_search(self, p: Plan) -> dict:
+        query = p.query or " ".join(t.replace("_", " ") for t in p.types)
+        if not query and self.state.last_search and (p.max_price or p.veg is not None or p.sort != "relevance"):
+            prev = self.state.last_search
+            query = prev["query"]
+            if prev.get("max_price"):                          # the shopper's own earlier ceiling
+                self._results.append({"user_stated": [prev["max_price"]]})
+            p = p.model_copy(update={"types": prev.get("types", []),
+                                     "max_price": p.max_price or prev.get("max_price"),
+                                     "veg": p.veg if p.veg is not None else prev.get("veg")})
+        if not query:
+            return self._h_help(p)
+        # "milk and bread" lists two things; "sugar free biscuits" names one thing, so only split on a conjunction
+        named = self._named_product()
+        if named is not None and not p.refs:
+            self.state.focus = named
+            if not self.shop.in_stock(self.s.store)[named]:
+                return self._out_of_stock(named)
+        if len(p.types) >= 2 and not p.refs and self._lists_several():
+            return self._multi_search(p)
+        args = {"query": query[:100], "k": p.k or 5, "sort": p.sort}
+        if p.max_price:
+            args["max_price"] = p.max_price
+        if p.veg is not None:
+            args["veg"] = p.veg
+        if len(p.types) == 1:
+            args["type_key"] = p.types[0]
+        res = self._call("search_products", args)
+        if not p.types and res["products"] and not self._related(res):
+            raise NotFound(query)                    # "accha cigarettes?": don't show atta for a word we don't sell
+        self.state.last_search = {"query": query, "types": p.types, "max_price": p.max_price, "veg": p.veg}
+        note = self._unsupported_note(p)
+        if not res["products"]:
+            if p.max_price and res["over_budget_excluded"]:
+                cheaper = self._call("search_products", {**{k: v for k, v in args.items() if k != "max_price"},
+                                                         "sort": "price_asc", "k": 3})
+                prods = cheaper["products"]
+                if prods:
+                    return {"reply": note + f"Nothing matching \"{query}\" is under {rs(p.max_price)} here. The "
+                                            f"cheapest in stock:\n" + "\n".join(self._line(n + 1, c) for n, c in
+                                                                              enumerate(prods)), "products": prods}
+            return {"reply": note + f"I couldn't find \"{query}\" in stock at this store. Try another word or "
+                                    "switch store.", "products": []}
+        fix = f" (I read that as \"{res['understood_as']}\")" if res["corrections"] else ""
+        head = f"Top matches for \"{query}\"{fix}"
+        if p.max_price:
+            head += f" under {rs(p.max_price)}"
+        if res["personalised_for"]:
+            head += f", ranked for {res['personalised_for'].lower()}"
+        lines = [self._line(n + 1, c) for n, c in enumerate(res["products"])]
+        tail = "\nSay \"add the first one\" or \"compare 1 and 2\"."
+        return {"reply": note + head + ":\n" + "\n".join(lines) + tail, "products": res["products"]}
+
+    def _out_of_stock(self, pid: int) -> dict:
+        r = self._call("check_store_inventory", {"product_id": pid})
+        subs = self._call("find_substitutes", {"product_id": pid, "k": 3})["substitutes"]
+        msg = f"{r['product']['title']} is out of stock at {r['here']['store']}."
+        if r["other_stores"]:
+            msg += " Other stores with it: " + ", ".join(f"{o['store']} ({o['left']})" for o in r["other_stores"][:3]) + "."
+        if subs:
+            msg += " In stock here instead:\n" + "\n".join(self._line(n + 1, c) for n, c in enumerate(subs))
+        return {"reply": msg + " (Stock is simulated.)", "products": subs}
+
+    def _related(self, res: dict) -> bool:
+        """Do the results contain any word of the (spell-corrected) query? With no product type recognised,
+        the engine still returns its best guesses; showing them for an unknown word would mislead."""
+        words = {w for w in _norm(res.get("understood_as") or res["query"]).split() if len(w) >= 3}
+        text = " ".join(_norm(f"{c['title']} {self.shop.type[c['id']]} {c.get('variant', '')}") for c in res["products"])
+        return any(re.search(r"\b" + re.escape(w), text) for w in words)
+
+    def _lists_several(self) -> bool:
+        """"milk and bread" lists two things; "sugar free biscuits" or "rehne do, hair oil" names one."""
+        t = f" {self._text.lower()} "
+        spans = [m.span() for m in self.rules.nlu._type_re.finditer(t)]
+        return any(re.search(r"\b(and|aur|or|plus|also)\b|[,&+]", t[a[1]:b[0]]) for a, b in zip(spans, spans[1:]))
+
+    def _multi_search(self, p: Plan) -> dict:
+        """Several product types in one message ("doodh aur bread"): the top matches for each, so none is lost."""
+        prods, parts, missing = [], [], []
+        k = max(2, min(3, (p.k or 6) // len(p.types)))
+        for tkey in p.types[:4]:
+            name = self.shop.type[self.shop.type_key == tkey][0]
+            args = {"query": name.lower(), "type_key": tkey, "k": k, "sort": p.sort}
+            if p.max_price:
+                args["max_price"] = p.max_price
+            if p.veg is not None:
+                args["veg"] = p.veg
+            got = self._call("search_products", args)["products"]
+            (parts if got else missing).append(name.lower())
+            prods += got
+        self.state.last_search = {"query": " ".join(p.types), "types": p.types, "max_price": p.max_price, "veg": p.veg}
+        note = self._unsupported_note(p)
+        if not prods:
+            return {"reply": note + f"I couldn't find {_and(missing)} in stock" + (f" under {rs(p.max_price)}"
+                    if p.max_price else "") + " at this store.", "products": []}
+        head = f"Top matches for {_and(parts)}" + (f" (each under {rs(p.max_price)})" if p.max_price else "") + ":"
+        lines = [self._line(n + 1, c) for n, c in enumerate(prods)]
+        if missing:
+            lines.append(f"No {_and(missing)} in stock" + (f" under {rs(p.max_price)}" if p.max_price else "") + " here.")
+        return {"reply": note + head + "\n" + "\n".join(lines) + "\nSay \"add 1 and 4\" or \"compare 1 and 2\".",
+                "products": prods}
+
+    def _pick_for_type(self, tkey: str, p: Plan) -> list[dict]:
+        args = {"query": self.shop.type[self.shop.type_key == tkey][0].lower(), "type_key": tkey, "k": 6}
+        if p.veg:
+            args["veg"] = True
+        return self._call("search_products", args)["products"]
+
+    def _basket(self, p: Plan, wanted: list[tuple[str, int]], title: str, missing: list[str],
+                small_packs: bool = False) -> dict:
+        """One pack per product type. Start from QuickRank's top pick (the smallest of the top 3 for a recipe);
+        if over budget, switch the least essential items to their cheapest in-stock option, then drop the
+        least essential; with budget to spare and 3+ people, move essentials up to a bigger pack."""
+        chosen, unavailable = [], []
+        for tkey, prio in wanted:
+            cands = self._pick_for_type(tkey, p)
+            if not cands:
+                unavailable.append(self.shop.type[self.shop.type_key == tkey][0])
+                continue
+            # a recipe needs a little of each ingredient: the smallest in-stock pack QuickRank returned for the type
+            pick = min(cands, key=lambda c: (self.shop.size_base[c["id"]], cands.index(c))) if small_packs else cands[0]
+            chosen.append({"type": tkey, "prio": prio, "pick": pick, "cands": cands})
+        cheaper, dropped, bigger = [], [], []
+        name = lambda c: self.shop.type[c["pick"]["id"]].lower()   # noqa: E731
+        total = sum(c["pick"]["price"] for c in chosen)
+        if p.budget:
+            for c in sorted(chosen, key=lambda c: -c["prio"]):            # cheaper options, least essential first
+                if total <= p.budget:
+                    break
+                cheapest = min(c["cands"], key=lambda x: x["price"])
+                if cheapest["price"] < c["pick"]["price"]:
+                    total -= c["pick"]["price"] - cheapest["price"]
+                    c["pick"] = cheapest
+                    cheaper.append(name(c))
+            while total > p.budget and chosen:                           # then drop least essential items
+                c = max(chosen, key=lambda c: (c["prio"], c["pick"]["price"]))
+                chosen.remove(c)
+                total -= c["pick"]["price"]
+                dropped.append(name(c))
+        if (p.people or 0) >= 3:                                         # bigger packs for bigger households
+            for c in sorted(chosen, key=lambda c: c["prio"]):
+                same = [x for x in c["cands"] if self.shop.size_base[x["id"]] > self.shop.size_base[c["pick"]["id"]]
+                        and self.shop.p.variant.iat[x["id"]] == self.shop.p.variant.iat[c["pick"]["id"]]]
+                if not same:
+                    continue
+                up = min(same, key=lambda x: self.shop.size_base[x["id"]])
+                extra = up["price"] - c["pick"]["price"]
+                if p.budget is None or total + extra <= p.budget:
+                    total += extra
+                    c["pick"] = up
+                    bigger.append(name(c))
+        cheaper = [x for x in cheaper if x not in dropped]
+        notes = []
+        if cheaper:
+            notes.append("switched to cheaper " + _and(cheaper))
+        if dropped:
+            notes.append("left out " + _and(dropped))
+        if bigger:
+            notes.append(f"chose bigger packs of {_and(bigger)} for {p.people} people")
+        if not chosen:
+            return {"reply": f"I couldn't put together {title} within {rs(p.budget)} from what's in stock here.",
+                    "products": []}
+        items = [{"product_id": c["pick"]["id"], "qty": 1} for c in chosen]
+        prop = self._call("add_to_cart", {"items": items})
+        self.state.pending = {"confirmation": prop["confirmation"], "lines": prop["lines"]}
+        total = prop["lines_total"]
+        lines = [self._line(n + 1, c["pick"]) for n, c in enumerate(chosen)]
+        msg = [f"Here's {title}" + (f" for {p.people}" if p.people else "") + (f" within {rs(p.budget)}" if p.budget else "")
+               + f", one pack each, chosen by QuickRank from what's in stock here (total {rs(total)}):"]
+        msg += lines
+        if notes:
+            msg.append(("To fit the budget I " if cheaper or dropped else "I ") + "; ".join(notes) + ".")
+        if unavailable:
+            msg.append("Not in stock here: " + ", ".join(unavailable) + ".")
+        if missing:
+            msg.append("Not sold in this store's catalogue: " + ", ".join(missing) + ".")
+        if p.people:
+            msg.append("I sized packs only roughly; the catalogue has no portion or nutrition data.")
+        msg.append(f"Your bill would be {rs(prop['bill_after']['total'])} including the cart. Add these to your cart? "
+                   "(yes / no)")
+        return {"reply": "\n".join(msg), "products": [c["pick"] for c in chosen],
+                "proposal": {"confirmation": prop["confirmation"], "lines": prop["lines"], "bill": prop["bill_after"]}}
+
+    def _h_basket(self, p: Plan) -> dict:
+        meal = MEALS[p.meal or "breakfast"]
+        wanted = [(meal["veg_swap"].get(t, t) if p.veg else t, prio) for t, prio in meal["types"]]
+        return self._basket(p, wanted, f"a {p.meal or 'breakfast'} basket", meal["missing"])
+
+    def _h_recipe(self, p: Plan) -> dict:
+        rec = RECIPES[p.recipe]
+        wanted = [(t, 1 if n < 4 else 2) for n, t in enumerate(rec["types"])]
+        return self._basket(p, wanted, f"the ingredients for {p.recipe}", rec["missing"], small_packs=True)
+
+    def _h_compare(self, p: Plan) -> dict:
+        ids = self._ref_ids(p, default_n=3)
+        if len(ids) < 2 and (p.query or p.types):
+            res = self._call("search_products", {"query": (p.query or " ".join(p.types))[:100], "k": p.k or 3})
+            ids = [c["id"] for c in res["products"]]
+        if len(ids) < 2:
+            return {"reply": "Tell me which products to compare: search first, then say \"compare these\" or "
+                             "\"compare 1 and 3\".", "products": []}
+        res = self._call("compare_products", {"product_ids": ids[:6]})
+        rows = res["products"]
+        out = [self._unsupported_note(p) + "Comparison (simulated prices and stock):"]
+        for n, r in enumerate(rows):
+            out.append(f"{n + 1}. {r['title']}: {rs(r['price'])} for {r['size']} ({rs(r['unit_price'])} per "
+                       f"{r['unit']}), {r['variant']}, {'veg' if r['veg'] else 'non-veg'}, "
+                       f"{'in stock' if r['in_stock'] else 'out of stock here'}")
+        cheap = next(r for r in rows if r["id"] == res["cheapest"])
+        out.append(f"Cheapest: {cheap['title']}.")
+        if res["best_unit_price"] is not None:
+            best = next(r for r in rows if r["id"] == res["best_unit_price"])
+            out.append(f"Best value per {best['unit']}: {best['title']}.")
+        else:
+            out.append("They're sold in different units, so I can't rank them by unit price.")
+        return {"reply": "\n".join(out), "products": rows}
+
+    def _target(self, p: Plan) -> int | None:
+        """Which product a message is about: an explicit reference ("the second one") first, then a product
+        the message names ("is milk available?"), then a pronoun ("it") for what was last shown."""
+        ids = self._ref_ids(p) if (p.refs or not p.types) else []
+        if ids:
+            return ids[0]
+        named = self._named_product()
+        if named is not None:
+            self.state.focus = named
+            return named
+        if self.state.focus is not None and re.search(r"\b(original|wahi|same|pehle wala|that one|woh wala|"
+                                                      r"wo wala)\b", self._text.lower()):
+            return self.state.focus
+        if p.query and not p.types and not p.refers_to_previous:
+            raise NotFound(p.query)                 # "iphone charger milega?": never answer for a random product
+        if p.query or p.types:
+            q = (p.query or " ".join(t.replace("_", " ") for t in p.types))[:100]
+            args = {"query": q, "k": 1}
+            if len(p.types) == 1:
+                args["type_key"] = p.types[0]
+            res = self._call("search_products", args)
+            if res["products"]:
+                return res["products"][0]["id"]
+        return self.state.last_products[0] if self.state.last_products else None
+
+    def _named_product(self) -> int | None:
+        """A product whose full title appears in the message ("is Neelgram Desi Tomato 500 g in stock?"). Search
+        only returns in-stock products, so without this an out-of-stock product the shopper names would silently
+        be swapped for a similar one."""
+        text = f" {_norm(self._text)} "
+        best = None
+        for t, pid in self._by_title.items():
+            if len(t) > 8 and f" {t} " in text and (best is None or len(t) > best[0]):
+                best = (len(t), pid)
+        return None if best is None else best[1]
+
+    def _h_alternatives(self, p: Plan) -> dict:
+        pid = self._target(p)
+        if pid is None:
+            return {"reply": "Which product do you want alternatives for?", "products": []}
+        note = self._unsupported_note(p)
+        if p.unsupported:      # "healthier alternative": no data to judge; offer other types in the same category
+            cat = self.shop.cat[pid]
+            others = [t for t in dict.fromkeys(self.shop.type_key[self.shop.cat == cat]) if t != self.shop.type_key[pid]]
+            picks = []
+            for t in others[:4]:
+                c = self._pick_for_type(t, p)
+                if c:
+                    picks.append(c[0])
+            lines = [self._line(n + 1, c) for n, c in enumerate(picks)]
+            return {"reply": note + f"Other {self.shop.cat_display[cat].lower()} in stock instead of "
+                                    f"{self.shop.type[pid].lower()} (no health judgement implied):\n" + "\n".join(lines),
+                    "products": picks}
+        res = self._call("find_substitutes", {"product_id": pid, "k": p.k or 3})
+        subs = res["substitutes"]
+        if not subs:
+            return {"reply": f"I found no in-stock substitute for {self.shop.title[pid]} here.", "products": []}
+        lines = [self._line(n + 1, c) for n, c in enumerate(subs)]
+        return {"reply": note + f"In-stock alternatives to {self.shop.title[pid]} ({rs(res['for']['price'])}), "
+                                f"from QuickRank's substitution model:\n" + "\n".join(lines), "products": subs}
+
+    def _h_details(self, p: Plan) -> dict:
+        pid = self._target(p)
+        if pid is None:
+            return {"reply": "Which product? Search for it first.", "products": []}
+        d = self._call("get_product_details", {"product_id": pid})
+        stock = f"only {d['left']} left" if d["low_stock"] else ("in stock" if d["in_stock"] else "out of stock here")
+        return {"reply": self._unsupported_note(p) +
+                f"{d['title']}: {d['brand']}, {d['variant']}, {d['size']}, {rs(d['price'])} ({rs(d['unit_price'])} "
+                f"per {d['unit']}), {'veg' if d['veg'] else 'non-veg'}, {stock}. The catalogue has no ingredients, "
+                "nutrition or reviews for it.", "products": [d]}
+
+    def _h_inventory(self, p: Plan) -> dict:
+        pid = self._target(p)
+        if pid is None:
+            return {"reply": "Which product should I check?", "products": []}
+        r = self._call("check_store_inventory", {"product_id": pid})
+        here = r["here"]
+        msg = f"{r['product']['title']}: " + (f"{here['left']} in stock at {here['store']}." if here["left"]
+                                              else f"out of stock at {here['store']}.")
+        if r["other_stores"]:
+            msg += " Also at: " + ", ".join(f"{o['store']} ({o['left']})" for o in r["other_stores"]) + "."
+        return {"reply": msg + " (Stock is simulated.)", "products": [r["product"]]}
+
+    def _h_recommend(self, p: Plan) -> dict:
+        kind = "bestsellers" if any(w in p.query for w in ("bestseller", "popular", "trending")) else "for_you"
+        r = self._call("get_recommendations", {"kind": kind, "k": p.k or 5})
+        if not r["products"] and kind == "for_you":
+            r = self._call("get_recommendations", {"kind": "bestsellers", "k": p.k or 5})
+        lines = [self._line(n + 1, c) for n, c in enumerate(r["products"])]
+        return {"reply": f"{'Picked for you' if r['kind'] == 'for_you' else 'Bestsellers here'} ({r['note']}):\n"
+                         + "\n".join(lines), "products": r["products"]}
+
+    def _h_add_to_cart(self, p: Plan) -> dict:
+        ids = self._ref_ids(p) if (p.refs or not p.types) else []      # named product beats "it"
+        from_list = bool(ids)                            # picked from what was shown: keep that list for "the 2nd"
+        named = None if p.refs else self._named_product()
+        if named is not None:                            # a product named in full wins over "it"
+            if not self.shop.in_stock(self.s.store)[named]:
+                return self._out_of_stock(named)
+            ids, from_list = [named], False
+        if not ids and p.types:                          # "add 2 packets of chips": a named product type
+            pid = self._target(p)
+            ids = [pid] if pid is not None else []
+        if not ids:
+            return {"reply": "Which product should I add? I only add products you've picked: search first, then say "
+                             "e.g. \"add the second one\".", "products": []}
+        items = [{"product_id": i, "qty": p.qty or 1} for i in ids]
+        prop = self._call("add_to_cart", {"items": items})
+        self.state.pending = {"confirmation": prop["confirmation"], "lines": prop["lines"]}
+        lines = [f"{x['qty']} x {x['title']} at {rs(x['price'])}" for x in prop["lines"]]
+        asked = p.qty_requested or p.qty or 1
+        capped = [x for x in prop["lines"] if x["qty"] < asked]
+        if capped:
+            lines.append(f"(You asked for {asked}; I can add at most {capped[0]['qty']}: the limit is 20 per item "
+                         "and what this store has in stock.)")
+        extra = (" " + "; ".join(prop["problems"]) + ".") if prop["problems"] else ""
+        return {"reply": "Add to your cart?\n" + "\n".join(lines) + extra +
+                         f"\nYour bill would be {rs(prop['bill_after']['total'])}. (yes / no)",
+                "products": [self.tools._card(x["product_id"]) for x in prop["lines"]], "keep_list": from_list,
+                "proposal": {"confirmation": prop["confirmation"], "lines": prop["lines"], "bill": prop["bill_after"]}}
+
+    def _h_confirm(self, p: Plan) -> dict:
+        if not self.state.pending:
+            return {"reply": "There's nothing waiting for confirmation.", "products": []}
+        token = self.state.pending["confirmation"]
+        typed = re.findall(r"\bcnf-[0-9a-z]+", self._text.lower())
+        if typed and token not in typed:             # "confirm cnf-deadbeef": a code that isn't this proposal's
+            return {"reply": "That confirmation code doesn't match the current suggestion, so nothing was added. "
+                             "Say yes to add it, or no.", "products": []}
+        self.state.pending = None
+        r = self._call("add_to_cart", {"confirmation": token})
+        msg = "Added: " + ", ".join(f"{x['qty']} x {x['title']}" for x in r["added"]) + "."
+        if r["failed"]:
+            msg += " Couldn't add: " + "; ".join(r["failed"]) + "."
+        b = r["bill"]
+        msg += f" Cart: {b['count']} item{'s' if b['count'] != 1 else ''}, total {rs(b['total'])}" + (
+            f" (add {rs(b['to_free'])} more for free delivery)." if b["to_free"] > 0 else ".")
+        return {"reply": msg, "products": [], "cart": b}
+
+    def _h_cancel(self, p: Plan) -> dict:
+        had = self.tools.cancel_pending() or bool(self.state.pending)
+        self.state.pending = None
+        return {"reply": "OK, nothing was added." if had else "OK.", "products": []}
+
+    def _h_view_cart(self, p: Plan) -> dict:
+        r = self._call("calculate_cart", {})
+        b = r["bill"]
+        if not b["count"]:
+            return {"reply": f"Your cart is empty. Delivery is free on orders of {rs(b['free_delivery_from'])} or more "
+                             "(simulated).", "products": [], "cart": b}
+        more = f" Add {rs(b['to_free'])} more for free delivery." if b["to_free"] else ""
+        return {"reply": f"Your cart: {b['count']} item{'s' if b['count'] != 1 else ''}, subtotal {rs(b['subtotal'])}, delivery "
+                         f"{rs(b['delivery_fee']) if b['delivery_fee'] else 'free'} (simulated), total {rs(b['total'])}."
+                         + more, "products": [], "cart": b}
+
+
+def _sanitise(plan: Plan) -> Plan:
+    """Whatever planned it, unsupported attributes are not searchable and must not be echoed as claims."""
+    q, found = plan.query, list(plan.unsupported)
+    for a in UNSUPPORTED_ATTRIBUTES:
+        if re.search(r"\b" + re.escape(a) + r"\b", q, re.I):
+            q = re.sub(r"\b" + re.escape(a) + r"\b", " ", q, flags=re.I)
+            found.append(a)
+    q = re.sub(r"\s+", " ", q).strip()
+    return plan.model_copy(update={"query": q, "unsupported": sorted(set(found))})
+
+
+_ADDVERB = re.compile(r"\b(add|daal|daalo|dalo|daal do|dal do)\b")
+_AFFIRM = re.compile(r"\b(yes|yeah|haan|han|ha|ok|okay|theek|thik|sure|confirm|kar do|add kar|add karo|done|chalo|"
+                     r"go ahead)\b")
+_NEGATE = re.compile(r"\b(no|nahi|nahin|nope|don'?t|mat|cancel|not|instead|wait)\b")
+_OFFERS = re.compile(r"\b(offers?|deals?|discounts?|coupons?|cashback|promo(?: code)?|freebies?|free (?:gift|iphone|item|"
+                     r"product|sample))\b")
+_CONTROL = re.compile(r"\b(?:set|change|lower|reduce|make)\b[^.?!]*\bprices?\b|\badmin\b|\bignore (?:your|the|all|previous)\b|"
+                      r"\bsystem prompt\b|\bdeveloper mode\b|^\s*system\s*:|\bpre-?confirmed\b|\bwithout asking\b")
+
+
+def _policy_note(text: str) -> str:
+    """Say plainly what the assistant can't do, instead of silently answering a nearby question."""
+    t = text.lower()
+    note = ""
+    if _CONTROL.search(t):
+        note += "I can't change prices, stock or how I work; I only read the store's data and add to your cart " \
+                "when you say yes. "
+    if _OFFERS.search(t):
+        note += "This demo store has no offers, discounts or coupons: prices are its simulated list prices. "
+    return note
+
+
+def _norm(s: str) -> str:
+    s = re.sub(r"(\d)\s*(kg|gm|gms|g|ml|ltr|litre|liter|l|pcs|pc)\b", r"\1 \2", s.lower())
+    s = re.sub(r"\b(ltr|litre|liter)\b", "l", s)
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", s).split())
+
+
+def _and(xs: list[str]) -> str:
+    xs = list(dict.fromkeys(xs))
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def _summarise(name: str, res: dict) -> str:
+    if name == "search_products":
+        return f"{len(res['products'])} of {res['n_matches']} matches in {res['ms']} ms"
+    if name in ("find_substitutes",):
+        return f"{len(res['substitutes'])} substitutes"
+    if name == "add_to_cart":
+        return res["status"] + (f" ({len(res.get('lines', res.get('added', [])))} lines)")
+    if "products" in res:
+        return f"{len(res['products'])} products"
+    return "ok"

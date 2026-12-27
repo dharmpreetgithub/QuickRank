@@ -12,6 +12,12 @@ public Streamlit demo: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app. T
 storefront (search, categories, cart, store switching, demo checkout) where every search runs the real
 models; prices, stock and stores are simulated and labelled so ([docs/DEMO.md](docs/DEMO.md)).
 
+It also has a **grounded shopping assistant** ("breakfast for 4 under ₹300", "ingredients for paneer butter
+masala", "compare these", "add the second one") that plans each request and carries it out with eight typed
+tools over the same search, ranking, inventory and cart. Products and prices only come from tool results,
+replies are verified against them, and nothing goes into the cart until the shopper says yes
+([docs/ASSISTANT.md](docs/ASSISTANT.md)).
+
 | | Result | Data |
 |---|---|---|
 | Re-ranking real search results | **0.8448 NDCG** on 8,956 test queries (paper baseline: 0.83); +0.024 over BM25, p < 0.001 | Amazon ESCI, human labels |
@@ -19,6 +25,7 @@ models; prices, stock and stores are simulated and labelled so ([docs/DEMO.md](d
 | End to end: retrieve + re-rank | NDCG@10 +0.041 over retrieval order (p < 0.001); **7.7 ms p50** in-process over 1.2M products | Amazon ESCI, human labels |
 | Stock-aware, debiased, personalised | NDCG@10 **0.823** vs 0.510 (stock-blind BM25), 0% out-of-stock in top 10 | simulated shoppers |
 | Serving | dark-store search **1.3 ms p50**, ~500 req/s on one worker (2 vCPU) | measured |
+| Shopping assistant | 68 benchmark conversations: 100% safety invariants (real prices, budgets, cart only on confirmation, no unsupported claims); first runs on held-out sets 14/16 and 16/21 fully correct; 3 ms p50 per turn | fixed benchmarks, simulated store |
 
 Simulated and real results are kept apart everywhere; details and confidence intervals are in
 [docs/EVALUATION.md](docs/EVALUATION.md).
@@ -83,10 +90,12 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (88) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
+| Tests (107) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
 | Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
 | Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
 | Public demo (Streamlit) | **live**: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app (deployed from `main`; reboot recovery tested 26 Dec 2026) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
+| Shopping assistant | implemented in the API (`/v1/assistant/*`) and the storefront ("Ask"); deterministic planner by default, LLM planner optional (not evaluated on a real model: needs an API key) | [docs/ASSISTANT.md](docs/ASSISTANT.md), [docs/ASSISTANT_EVAL.md](docs/ASSISTANT_EVAL.md) |
+| Model release `artifacts-v3` (corrected pricing) | **candidate, not published** | retrained and compared on identical sessions: NDCG@10 0.8228 → 0.8232, no regression ([docs/MODEL_COMPARISON_V3.md](docs/MODEL_COMPARISON_V3.md)) |
 | FastAPI API | implemented, CI-tested in Docker, **not publicly deployed** | Hugging Face requires PRO for Docker Spaces (HTTP 402). Every no-card host is too small for its 3.7 GB, and the Azure for Students sign-up failed, so the Azure deploy job stays dormant (DEPLOYMENT.md) |
 
 ## Run it
@@ -94,7 +103,7 @@ These came out of testing on real data, and each changed the design:
 ```bash
 pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
-make test                     # 88 tests, ~2 min (builds a small simulated world)
+make test                     # 107 tests, ~3 min (builds a small simulated world)
 export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
 make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)
@@ -113,12 +122,15 @@ quickrank/
   retrieval/       BM25F (catalog), vectorised BM25 (1M+ docs), FAISS/IVF, hybrid RRF
   ranking/         features, LambdaMART (from scratch), propensity estimation, query classifier, metrics
   text/            normalisation, SymSpell, query understanding
-  data/            dark-store world simulator and click model
+  data/            dark-store world simulator, click model, pack pricing, catalogue checks
+  storefront/      shop logic shared by the demo, the API and the assistant: pages, cart, stores, demo orders
+  assistant/       shopping assistant: tools, planners (rules, optional LLM), grounding, benchmarks
   serving/         FastAPI app, catalog engine, auth, cache (L1 + Redis), inventory stream, metrics, demo UI
   engine.py        query → retrieval → features → model → business rules (shared offline/online)
   pipeline.py      simulator: log, learn, train, register      evaluate.py   held-out simulator evaluation
 artifacts/         every report the numbers above come from (models are release assets)
-docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · DEMO · figures/
+docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · DEMO · ASSISTANT · INTERVIEW ·
+                   MODEL_COMPARISON_V3 · CATALOG_VALIDATION · figures/
 demo/              Streamlit public demo: storefront UI (storefront/), shop back end, catalog_lite engine, no PyTorch
 .github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy (Azure Container Apps)
 ```

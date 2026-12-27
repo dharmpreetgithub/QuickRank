@@ -1,11 +1,11 @@
-"""Storefront back end (demo/shop.py) on artifacts from the quick pipeline: search, stock, cart and events."""
+"""Storefront back end (quickrank/storefront/shop.py) on artifacts from the quick pipeline: search, stock, cart and events."""
 import numpy as np
 import pytest
 
-from demo.shop import FREE_DELIVERY_FROM, Session, Shop
 from quickrank.artifacts import load_bundle
 from quickrank.serving.app import _personas
 from quickrank.storage import db
+from quickrank.storefront.shop import FREE_DELIVERY_FROM, Session, Shop
 
 
 @pytest.fixture(scope="module")
@@ -150,7 +150,7 @@ def test_every_product_type_has_its_own_illustration(shop):
 def test_mispriced_simulator_items_are_never_shown(shop):
     """A catalogue from the fixed simulator hides nothing; one with the artifacts-v2 bug hides exactly the
     mis-priced packs (apple 1 kg priced by grams-per-piece), never the correct ones."""
-    from demo.shop import mispriced
+    from quickrank.storefront.shop import mispriced
     assert not shop.hidden.any()
     broken = shop.p.copy()
     big_apples = (broken.type_key == "apple") & (broken.size_unit == "g")

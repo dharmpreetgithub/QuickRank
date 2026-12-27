@@ -67,6 +67,9 @@ class BatchWriter:
         self.queue: asyncio.Queue = asyncio.Queue(max_queue)
         self.batch, self.flush_s, self.metrics = batch, flush_s, metrics
         self._task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()                  # one flush at a time on this connection
+        self._inflight: asyncio.Future | None = None  # the thread running a flush, if any
+        self._collecting: list = []                  # a batch taken off the queue but not yet flushed
         self.persisted = 0
 
     def start(self):
@@ -82,7 +85,7 @@ class BatchWriter:
     async def _run(self):
         while True:
             first = await self.queue.get()
-            items = [first]
+            items = self._collecting = [first]
             deadline = asyncio.get_running_loop().time() + self.flush_s
             while len(items) < self.batch:
                 timeout = deadline - asyncio.get_running_loop().time()
@@ -92,12 +95,19 @@ class BatchWriter:
                     items.append(await asyncio.wait_for(self.queue.get(), timeout))
                 except TimeoutError:
                     break
+            self._collecting = []
             await self._flush(items)
 
     async def _flush(self, items):
+        async with self._lock:
+            await self._flush_locked(items)
+
+    async def _flush_locked(self, items):
         for attempt in range(3):
             try:
-                await asyncio.to_thread(self.flush_fn, self.conn, items)
+                # shielded: cancelling the writer must not abandon a thread that is still using the connection
+                self._inflight = asyncio.ensure_future(asyncio.to_thread(self.flush_fn, self.conn, items))
+                await asyncio.shield(self._inflight)
                 self.persisted += len(items)
                 if self.metrics:
                     self.metrics.persisted.labels(writer=self.name).inc(len(items))
@@ -111,15 +121,19 @@ class BatchWriter:
             self.metrics.dropped.labels(writer=self.name).inc(len(items))
 
     async def drain_and_stop(self, timeout: float = 5.0):
-        """Graceful shutdown: flush whatever is queued, then cancel."""
-        items = []
-        while not self.queue.empty():
-            items.append(self.queue.get_nowait())
-        if items:
-            await asyncio.wait_for(self._flush(items), timeout)
+        """Graceful shutdown: stop the writer, wait for a flush already running in a thread, then flush
+        whatever is left (including a batch the writer had collected). Only then may the connection close."""
         if self._task:
             self._task.cancel()
             try:
                 await self._task
             except asyncio.CancelledError:
                 pass
+        if self._inflight is not None and not self._inflight.done():
+            # a write in progress is bounded by SQLite's busy_timeout; waiting for it is what makes closing safe
+            await asyncio.wait([self._inflight])
+        items, self._collecting = list(self._collecting), []
+        while not self.queue.empty():
+            items.append(self.queue.get_nowait())
+        if items:
+            await asyncio.wait_for(self._flush(items), timeout)
