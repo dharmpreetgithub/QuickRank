@@ -515,7 +515,7 @@ def _personas(bundle) -> dict:
     regular = int(next(u for u in order if nonveg[u] > 0.05))
     veg = int(next(u for u in order if nonveg[u] == 0 and buys[u] >= 10))
     return {"regular": {"user_id": regular, "label": "Regular shopper", "purchases": int(buys[regular])},
-            "vegetarian": {"user_id": veg, "label": "Vegetarian shopper", "purchases": int(buys[veg])},
+            "vegetarian": {"user_id": veg, "label": "Vegetarian shopper", "purchases": int(buys[veg]), "veg": True},
             "new": {"user_id": None, "label": "New user (no history)", "purchases": 0}}
 
 
