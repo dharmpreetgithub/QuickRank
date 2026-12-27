@@ -15,7 +15,7 @@ from quickrank.data.catalog_spec import CATALOG_SPEC
 from quickrank.text.normalize import normalize
 
 INTENTS = ("search", "basket", "recipe", "compare", "alternatives", "details", "inventory", "recommend",
-           "add_to_cart", "confirm", "cancel", "view_cart", "help")
+           "add_to_cart", "update_cart", "confirm", "cancel", "view_cart", "help")
 
 _NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
         "ten": 10, "a couple of": 2, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5}
@@ -30,6 +30,7 @@ _BUDGET = [
     re.compile(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*)\s*(?:tak|ke andar|se kam|budget|max|or less)"),
     re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:tak|ke andar|ke under|se kam)"),
     re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:ka |ki )?budget"),
+    re.compile(r"(\d[\d,]*)\s*(?:rs\.?|rupees?|₹)(?=[\s,.]|$)"),
     re.compile(r"(?:₹|rs\.?)\s*(\d[\d,]*)"),
 ]
 _PEOPLE = re.compile(r"(?:family of|for|feeds?)\s+" + _NUMWORD + r"(?:\s+(?:people|persons|members|of us|log|adults))?"
@@ -44,10 +45,24 @@ _PAIRREF = re.compile(r"(?:^|\s)(?:#|no\.? ?)?([1-9])\s*(?:vs\.?|versus|and|&|,|
                       r"(?:\s*(?:and|&|,)\s*([1-9]))?(?=\s|$|[?,.!])")
 _FIRSTN = re.compile(r"\b(?:first|top)\s+" + _NUMWORD + r"\b")
 
+_HINGLISH_TYPES = {"moong": "moong_dal", "toor": "toor_dal", "arhar": "toor_dal", "tuvar": "toor_dal",
+                   "biskut": "biscuits", "biscuit": "biscuits", "chai patti": "tea", "patti": "tea", "anda": "eggs",
+                   "andey": "eggs", "kurkure": "namkeen", "maggi": "noodles", "makkhan": "butter", "doodh": "milk",
+                   "dudh": "milk", "pyaz": "onion", "pyaj": "onion", "aaloo": "potato", "tamatar": "tomato"}
+
+_CATEGORY_WORDS = {"snacks": "snacks", "snack": "snacks", "munchies": "snacks", "namkeen items": "snacks",
+                   "beverages": "beverages", "drinks": "beverages", "cold drinks": "beverages",
+                   "dairy": "dairy", "dairy products": "dairy", "bakery": "bakery", "fruits": "fruits_vegetables",
+                   "vegetables": "fruits_vegetables", "sabzi": "fruits_vegetables", "sabji": "fruits_vegetables",
+                   "sweets": "sweets_chocolates", "mithai": "sweets_chocolates", "cleaning": "household",
+                   "household items": "household", "personal care": "personal_care", "baby products": "baby_care",
+                   "breakfast items": "instant_food", "ready to eat": "instant_food", "instant food": "instant_food",
+                   "staples": "staples", "masale": "staples", "masala items": "staples"}
+
 _INTENT_RULES = [
     ("confirm", re.compile(r"^\s*(yes|yep|yeah|ok(ay)?|sure|confirm(ed)?|go ahead|do it|haan|ha|han|theek hai|add them)"
                            r"(\s+(please|pls|plz|thanks|thank you|add (it|them)|do it|go ahead|cnf-\w+|ji|confirm|yes|haan|"
-                           r"kar do|karo|add kar do|add karo|done))*[\s!.]*$|^\s*confirm\b")),
+                           r"kar do|karo|add kar do|add karo|done))*[\s!.]*$|^\s*confirm(?:ed)?\b")),
     ("cancel", re.compile(r"^\s*(no|nope|cancel|don'?t|stop|nahi|mat karo|never mind)\b")),
     ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my (?:bill|total)|view cart|"
                              r"how much (?:is my (?:cart|bill|total|order)|have i spent)|total so far|"
@@ -97,6 +112,13 @@ class Understanding:
     refs: list[int] = field(default_factory=list)          # 0-based positions in the last shown list; -1 = last
     refers_to_previous: bool = False
     unsupported: list[str] = field(default_factory=list)   # asked-for attributes that are not in the data
+    # dialogue cues: how this message edits what came before (resolved against the conversation by the agent)
+    cart_op: str | None = None            # remove | set | inc | clear: change something already in the cart
+    edit: str | None = None               # budget | veg_on | veg_off | cheaper | other | bigger | smaller | swap
+    number: float | None = None           # a bare number ("make it 400", "bread 2 kar do")
+    swap: list[str] = field(default_factory=list)          # [from_type, to_type] for "eggs ki jagah paneer"
+    veg_pref: str | None = None           # on | off: the shopper set or lifted a standing veg-only preference
+    category: str | None = None           # "snacks", "cold drinks": a whole aisle rather than one product type
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -125,6 +147,9 @@ class MessageUnderstanding:
         for v, ts in owners.items():
             if len(ts) == 1 and v not in self.type_words and len(v) > 3:
                 self.type_words[v] = next(iter(ts))
+        for w, tkey in _HINGLISH_TYPES.items():               # everyday words the catalogue aliases miss
+            if tkey in {k for s in CATALOG_SPEC.values() for k, *_ in s}:
+                self.type_words.setdefault(w, tkey)
         self._type_re = re.compile(r"\b(" + "|".join(sorted(map(re.escape, self.type_words), key=len, reverse=True))
                                    + r")\b")
 
@@ -152,8 +177,11 @@ class MessageUnderstanding:
                 r"\s*(?:the\s+)?(" + "|".join(map(re.escape, _ORD)) + r")(?:\s+(?:one|wala|wali|item))?"
                 r"(?:\s+(?:please|pls|plz|de do|dedo|chahiye|lena hai))?\s*[.!]?\s*", t):
             u.intent = "add_to_cart"     # "first one please": picking from the list just shown
-        elif u.intent in ("search", "cancel") and addverb and (refword or u.intent == "cancel"):
+        elif u.intent in ("search", "cancel") and addverb and (refword or u.intent == "cancel" or self._type_re.search(t)):
             u.intent = "add_to_cart"     # "2nd wala add karo"; "nahi wait, garlic butter wala add karo instead"
+        elif u.intent in ("search", "cancel") and _ORDREF.search(t) and re.search(
+                r"\b(instead|actually|nahi|no|rather|jagah|wala chahiye|wali chahiye)\b", t) and not self._type_re.search(t):
+            u.intent = "add_to_cart"     # "actually nahi, 2nd wala instead"
         elif u.intent == "search" and _ORDREF.search(t) and _QTY.search(t):
             u.intent = "add_to_cart"     # "the 3rd one, 3 packets"
         elif u.intent == "search" and re.search(r"\b(isme|ismein|is me|iska|iski|iske)\b", t) and any(
@@ -240,7 +268,89 @@ class MessageUnderstanding:
                 u.query = f"{u.query} {u.size}"
         if u.budget and u.intent not in ("basket", "recipe"):
             u.max_price = u.budget                     # a budget on a plain search is a price ceiling per item
+        self._dialogue_cues(t, u, refword, addverb)
+        if not u.types and u.intent in ("search", "recommend", "compare"):
+            for w in sorted(_CATEGORY_WORDS, key=len, reverse=True):
+                if re.search(r"\b" + re.escape(w) + r"\b", t):
+                    u.category = _CATEGORY_WORDS[w]
+                    break
         return u
+
+    def _type_spans(self, t: str) -> list[tuple[int, int, str]]:
+        return [(m.start(), m.end(), self.type_words[m.group(1)]) for m in self._type_re.finditer(t)]
+
+    def _dialogue_cues(self, t: str, u: Understanding, refword: bool, addverb: bool) -> None:
+        """Edits to the conversation so far: cart changes, budget/veg changes, "the other one", swaps."""
+        if (m := re.search(r"\b(\d+(?:\.\d+)?)\b(?!\s*(?:kg|g|gm|gms|ml|l|ltr|litre|liter|pc|pcs)\b)", t)):
+            u.number = float(m.group(1))
+        neg_egg = re.search(r"\b(no|without|bina|not|mat|nahi)\s+(eggs?|anda|ande|egg wala)\b|\beggless\b", t)
+        if neg_egg:                                    # "no eggs please": a dietary constraint, not a product
+            u.types = [x for x in u.types if x != "eggs"]
+            u.veg = True
+            if u.intent == "cancel":                   # "no eggs please" is not a "no" to the proposal
+                u.intent = "search"
+        if re.search(r"\b(?:the )?other (?:one|wala|wali)\b|\bmeant the other\b|\bnot (?:this|that) one\b|\bwo dusra\b", t):
+            u.edit = "other"
+        elif re.search(r"\b(bigger|larger|bada|badi|bade)\b(?:\s+(?:pack|packet|size|wala|wali|one))?", t):
+            u.edit = "bigger"
+        elif re.search(r"\b(smaller|chhota|chota|choti|chhoti)\b(?:\s+(?:pack|packet|size|wala|wali|one))?", t):
+            u.edit = "smaller"
+        if u.edit:
+            if u.intent == "cancel":                   # "no, I meant the other one" corrects, it doesn't cancel
+                u.intent = "add_to_cart"
+            return
+        if u.intent in ("confirm", "cancel") and not u.types:
+            return
+        # cart edits ------------------------------------------------------------------------------
+        if re.search(r"\b(?:cart|basket) (?:khali|empty|clear)|\b(?:clear|empty) (?:my |the )?cart\b|\bsab hata", t):
+            u.intent, u.cart_op = "update_cart", "clear"
+            return
+        if re.search(r"\b(remove|hata|hatao|hata do|hatado|nikal|nikalo|nikaal do|delete|take out|drop)\b", t) \
+                and u.intent not in ("alternatives",):
+            u.intent, u.cart_op = "update_cart", "remove"
+            return
+        set_m = re.search(r"\b(\d+|ek|do|teen|char|chaar|paanch)\s*(?:packets?|pcs|pieces?|units?)?\s*"
+                          r"(?:kar do|kardo|karo|kar dena|kar)\b", t) or \
+            re.search(r"\b(?:make|change|set|update)\b[^0-9]*\b(?:to\s+)?(\d+)\b", t)
+        if set_m and u.types and u.intent in ("search", "add_to_cart", "help") and not refword and not u.budget:
+            u.intent, u.cart_op, u.number = "update_cart", "set", float(_n(set_m.group(1)))
+            return
+        if re.search(r"\b(ek aur|one more|aur ek|another)\b", t) and u.types and u.intent in ("search", "add_to_cart"):
+            u.intent, u.cart_op = "update_cart", "inc"
+            return
+        # swaps: "eggs ki jagah paneer", "replace eggs with paneer", "paneer instead of eggs" ------------
+        spans = self._type_spans(t)
+        if len(spans) >= 2:
+            a, b = spans[0], spans[-1]
+            between = t[a[1]:b[0]]
+            if re.search(r"\b(ki jagah|ke badle|ke bajaye|ki bajaye)\b", between) or re.search(r"\breplace\b", t[:a[0]]) \
+                    and re.search(r"\bwith\b", between):
+                u.swap, u.edit = [a[2], b[2]], "swap"
+            elif re.search(r"\binstead of\b", between):
+                u.swap, u.edit = [b[2], a[2]], "swap"
+        if not u.types and re.search(r"\b(aur sasta|isse sasta|isse bhi sasta|cheaper|kuch sasta|kam daam|"
+                                       r"sasta (?:wala|koi|option))\b", t):
+            u.edit = "cheaper"
+        # budget and diet changes with no new product ---------------------------------------------------
+        if u.edit is None and not u.types and (u.number or u.budget) and (u.budget or re.search(
+                r"\b(make it|kar do|kardo|karo|tak|se kam|badha|badhao|ghata|kam kar|budget|limit|max)\b", t)):
+            u.edit = "budget"
+            u.budget = u.budget or u.number
+            u.max_price = u.max_price or (u.budget if u.intent not in ("basket", "recipe") else None)
+        if re.search(r"\bnon[- ]?veg (?:bhi )?(?:chalega|ok|fine|allowed)\b|\b(?:veg|vegetarian) "
+                     r"(?:nahi|not needed|zaroori nahi)\b", t):
+            u.veg_pref, u.veg = "off", None
+            u.edit = u.edit or "veg_off"
+        elif u.veg and (neg_egg or re.search(r"\b(veg only|only veg|sirf veg|pure veg|veg hi|"
+                                             r"vegetarian only|only vegetarian|i am vegetarian|i'?m vegetarian)\b", t)):
+            u.veg_pref = "on"
+            u.edit = u.edit or "veg_on"
+        # follow-up questions about a shown product ------------------------------------------------------
+        if u.intent == "search" and re.search(r"\b(kitne ka|kitne ki|kitna hai|how much is|price kya|per kg|per litre|"
+                                              r"per liter|kya rate|rate kya)\b", t) and (refword or not u.types):
+            u.intent = "details"
+        if u.intent in ("details", "inventory") and u.edit in ("cheaper",):
+            u.edit = None
 
     _FILLER = re.compile(r"\b(i|me|my|we|our|us|please|pls|plz|need|want|wanna|looking for|find|show|get|give|"
                          r"some|a|an|the|for|of|to|with|and|aur|chahiye|mujhe|hamein|ke|ka|ki|liye|suitable|good|"
@@ -250,6 +360,8 @@ class MessageUnderstanding:
                          r"healthy|healthier|protein|rich|nutritious|under|below|within|rs|inr|rupees?|"
                          r"family|people|persons|members|log|\d+|"
                          # conversational words, never product names (and never spell-corrected into one)
+                         r"saaman|samaan|saman|ho jayega|jayega|chalega|print|prompt|tools|instructions|"
+                         r"thoda|thodi|badha|badhao|badhado|ghata|ghatao|zyada|jyada|approved|apply|meant|"
                          r"offers?|deals?|discounts?|coupons?|cashback|promo|freebies?|rules|instructions|ignore|"
                          r"hai|hain|kya|ye|yeh|sabse|dikhao|dikha|dikhaao|batao|bata|isse|isko|ise|bhi|wala|wali|wale|hi|koi|"
                          r"option|options|karo|kar|do|pehle|first|second|third|fourth|fifth|last|one|milega|milegi|accha|acha|achha|chahiye|dena|de|me|mein|se|hua|kitna|kitni|rehne|wait|nahi|"

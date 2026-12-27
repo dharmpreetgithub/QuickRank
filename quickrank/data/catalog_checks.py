@@ -9,6 +9,8 @@ provably wrong. scripts/validate_catalog.py runs these over a release or a fresh
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -35,6 +37,15 @@ def comparable_measure(row, piece_sizes: dict = PIECE_SIZE) -> Size:
     return measure(Size(float(row.size_base), row.size_unit), piece)
 
 
+NON_VEG_WORDS = re.compile(r"\b(?:chicken|mutton|fish|egg|eggs|prawn|prawns|meat|keema|bacon|ham|pork|beef|"
+                           r"tuna|salmon)\b", re.I)
+
+
+def veg_contradictions(products: pd.DataFrame) -> pd.Series:
+    """Products flagged vegetarian whose title names meat, fish or egg (e.g. "Chicken Instant Noodles")."""
+    return products.veg.astype(bool) & products.title.str.contains(NON_VEG_WORDS)
+
+
 def validate_catalog(products: pd.DataFrame, piece_sizes: dict = PIECE_SIZE) -> list[dict]:
     issues: list[dict] = []
     p = products.reset_index(drop=True)
@@ -44,6 +55,9 @@ def validate_catalog(products: pd.DataFrame, piece_sizes: dict = PIECE_SIZE) -> 
     p = p.assign(m_value=[x.value for x in m], m_unit=[x.unit for x in m])
     p = p.assign(unit_price=p.price / p.m_value.where(p.m_value > 0))
 
+    if "veg" in p and "title" in p:
+        for r in p[veg_contradictions(p)].itertuples():
+            issues.append(_issue(r, "veg_flag", "error", "marked vegetarian but the title names a non-veg item"))
     for r in p.itertuples():
         if r.size_unit not in ("g", "ml", "pc") or not r.size_base > 0:
             issues.append(_issue(r, "size", "error", f"unparseable size {r.size_text!r}"))

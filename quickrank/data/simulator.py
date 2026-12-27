@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from quickrank.data.catalog_checks import NON_VEG_WORDS as _NON_VEG
 from quickrank.data.catalog_spec import (
     BRAND_SUFFIXES,
     BRAND_SYLLABLES,
@@ -185,7 +186,8 @@ def build_world(seed: int = 7, n_stores: int = 24, n_users: int = 4000) -> World
                             brand=brands[b], brand_id=int(b), type_key=tkey, type_id=ti, type_display=disp,
                             category=c, cat_id=ci, category_display=CATEGORY_DISPLAY[c],
                             variant=v, size_text=f"{sv:g} {su}", size_base=this.value, size_unit=this.unit,
-                            price=round(float(price), 0), veg=bool(veg), quality=float(quality),
+                            price=round(float(price), 0), veg=bool(veg) and not _NON_VEG.search(v),
+                            quality=float(quality),
                             popularity_prior=float(brand_pop[b] * (0.5 + quality)),
                         ))
     products = pd.DataFrame(rows)

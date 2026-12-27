@@ -33,6 +33,7 @@ RECIPES: dict[str, dict] = {
 }
 
 # Requests the catalogue can't answer: no nutrition, ingredient, health, rating or review data exists.
-UNSUPPORTED_ATTRIBUTES = ("protein", "calorie", "calories", "healthy", "healthier", "nutrition", "nutritious",
+UNSUPPORTED_ATTRIBUTES = ("protein", "calorie", "calories", "healthy", "healthier", "healthiest", "weight loss",
+                          "diabetic", "diabetes", "nutrition", "nutritious",
                           "sugar free", "sugar-free", "low sugar", "gluten", "keto", "organic", "vitamin", "fibre",
                           "fiber", "ingredients list", "rating", "ratings", "review", "reviews", "allergen")
