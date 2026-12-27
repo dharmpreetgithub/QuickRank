@@ -64,9 +64,10 @@ raises `UnitMismatch` instead of comparing grams with pieces. Tissue packs were 
 "12 pc" (a 100-roll pack at Rs 1,600–2,600 is not a quick-commerce SKU; this is a realism change, not a
 units bug). The corrected simulator gives the same 3,355 products with 97.1% of prices unchanged, and the
 catalogue checks find no issues ([CATALOG_VALIDATION.md](CATALOG_VALIDATION.md)). Price is a ranking
-feature (`log_price`, `price_z_in_type`) and part of substitute scoring, so the shipped simulator models
-should be retrained and re-evaluated on the corrected world and published as a new release; until then the
-simulator metrics describe the world with the bug.
+feature (`log_price`, `price_z_in_type`) and part of substitute scoring, so the models were retrained on the
+corrected world and compared on the same test sessions: no regression, NDCG@10 0.8228 → 0.8232
+([MODEL_COMPARISON_V3.md](MODEL_COMPARISON_V3.md)). That v3 candidate is not published; until it is, the
+demo serves artifacts-v2 with the 80 mis-priced SKUs hidden.
 
 **What it is.** A Streamlit page (`demo/streamlit_app.py`) that runs QuickRank's two engines in-process and
 lets anyone search them. It is the *public demo only*. **It does not expose the FastAPI API.** The service
