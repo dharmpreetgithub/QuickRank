@@ -142,6 +142,34 @@ A second live round (build 586b23773199, 24 scripted checks) found three more:
 The benchmark had not checked *which* product was offered; that check (`product_types`) and a "must not
 propose" check were added after held-out 2's first run and are marked in the file.
 
+### Genuinely unseen test sets (written blind)
+
+The sets above were all used to find bugs, so they measure coverage, not generalisation. Two further sets were
+written by a separate agent that was given only a one-page brief (`docs/UNSEEN_SET_BRIEF.md`: what the assistant
+can do, the expectation format, and a catalogue summary) and was not allowed to read the code, the docs or the
+earlier benchmarks. Each was committed before it was run (unseen 1: `51bcef0`; unseen 2: `16fc523`, sha256
+`0dad45b8…`). Unseen 1 was then used to fix bugs, so it became a development set; unseen 2 was run exactly once,
+after those fixes and before looking at its contents, and that run is the generalisation number.
+
+| rule planner, artifacts-v2 | unseen 1, first run (code `51bcef0`) | **unseen 2, single run (code `4ea6fb4`)** |
+|---|---|---|
+| conversations / turns | 32 / 76 | 37 / 77 |
+| fully correct conversations | 10/32 (31%) | **22/37 (59%)** |
+| intent accuracy | 67% | **75%** |
+| grounded replies, hallucinations | 100%, 0 | **100%, 0** |
+| cart changed without a confirmation | 0 of 76 turns | **0 of 77 turns** |
+| expected adds that didn't happen | 5 | 3 |
+| latency p50 / p95 | 3.4 / 13.9 ms | 3.2 / 11.2 ms |
+
+Raw first runs: `docs/ASSISTANT_UNSEEN1_FIRSTRUN.json`, `docs/ASSISTANT_UNSEEN2_FIRSTRUN.json`. What this says:
+**safety held on unseen input** (nothing entered the cart without a yes, no invented products or prices), but the
+rule planner **misreads about a quarter of unseen intents**, mostly Hinglish and conversational phrasing: "add
+<full product name>", "actually nahi, 2nd wala instead", "haan ye wala", "2 kg pyaaz add karo", refining a basket
+("veg only please, no eggs"), and some prompt-injection phrasings that it handles safely but answers unhelpfully.
+That gap is what an LLM planner is meant to close (not enabled: no provider approved). A few of these were fixed
+after the run (add by full name, "first one please", "cancel karo"); unseen 2 now scores 24/37, but that number is
+no longer unseen and is not the one to quote.
+
 How to read this honestly:
 - All three sets now pass, but none of them is held-out any more: they have been used to find bugs. The
   generalisation figures are the first runs (14/16 and 16/21); the next one needs a new, unseen set.

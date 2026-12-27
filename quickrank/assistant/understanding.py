@@ -145,7 +145,14 @@ class MessageUnderstanding:
         refword = bool(_ORDREF.search(t) or re.search(r"\b(isko|ise|isse|ye wala|yeh wala|this one|that one|it|"
                                                        r"(?:\d)(?:st|nd|rd|th) (?:one|wala))\b", t))
         addverb = bool(re.search(r"\b(add|daal|daalo|dalo|daal do|dal do)\b", t))
-        if u.intent in ("search", "cancel") and addverb and (refword or u.intent == "cancel"):
+        if u.intent == "search" and not addverb and not self._type_re.search(t) and re.search(
+                r"\b(cancel|chhodo|chodo|rehne do|mat karo|never mind|forget it)\b", t):
+            u.intent = "cancel"          # "chhodo, cancel karo"
+        elif u.intent == "search" and re.fullmatch(
+                r"\s*(?:the\s+)?(" + "|".join(map(re.escape, _ORD)) + r")(?:\s+(?:one|wala|wali|item))?"
+                r"(?:\s+(?:please|pls|plz|de do|dedo|chahiye|lena hai))?\s*[.!]?\s*", t):
+            u.intent = "add_to_cart"     # "first one please": picking from the list just shown
+        elif u.intent in ("search", "cancel") and addverb and (refword or u.intent == "cancel"):
             u.intent = "add_to_cart"     # "2nd wala add karo"; "nahi wait, garlic butter wala add karo instead"
         elif u.intent == "search" and _ORDREF.search(t) and _QTY.search(t):
             u.intent = "add_to_cart"     # "the 3rd one, 3 packets"

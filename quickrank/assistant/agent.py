@@ -79,6 +79,8 @@ class ShoppingAssistant:
                 and not plan.refs and _AFFIRM.search(self._text.lower()) and not _NEGATE.search(self._text.lower()) \
                 and not _CONTROL.search(self._text.lower()):
             plan = plan.model_copy(update={"intent": "confirm"})   # "theek hai, add kar do" answers the proposal
+        if plan.intent == "search" and _ADDVERB.search(self._text.lower()) and self._named_product() is not None:
+            plan = plan.model_copy(update={"intent": "add_to_cart"})   # "add Tejmart Brown Bread 400 g"
         if plan.intent == "search" and plan.unsupported and not plan.query and not plan.types:
             # "best rating wala konsa hai?": no data to judge; say so about what was shown
             plan = plan.model_copy(update={"intent": "compare" if len(self.state.last_products) >= 2 else "help"})
@@ -111,6 +113,10 @@ class ShoppingAssistant:
         stated = {"user_stated": [x for x in (plan.budget, plan.max_price) if x]}   # the user's own numbers
         check = grounding.check(reply, self._results + [stated], self._titles)
         if not check["grounded"]:                            # never show an ungrounded reply
+            if out.get("proposal"):                          # ...and never leave its proposal confirmable
+                self.tools.cancel_pending()
+                self.state.pending = None
+                out["proposal"] = None
             reply = "I can only answer from the store's data, and I couldn't verify that answer. " \
                     "Please rephrase or search for a product."
         if out.get("products") and not out.get("keep_list"):
@@ -486,6 +492,11 @@ class ShoppingAssistant:
     def _h_add_to_cart(self, p: Plan) -> dict:
         ids = self._ref_ids(p) if (p.refs or not p.types) else []      # named product beats "it"
         from_list = bool(ids)                            # picked from what was shown: keep that list for "the 2nd"
+        named = None if p.refs else self._named_product()
+        if named is not None:                            # a product named in full wins over "it"
+            if not self.shop.in_stock(self.s.store)[named]:
+                return self._out_of_stock(named)
+            ids, from_list = [named], False
         if not ids and p.types:                          # "add 2 packets of chips": a named product type
             pid = self._target(p)
             ids = [pid] if pid is not None else []
@@ -521,7 +532,7 @@ class ShoppingAssistant:
         if r["failed"]:
             msg += " Couldn't add: " + "; ".join(r["failed"]) + "."
         b = r["bill"]
-        msg += f" Cart: {b['count']} items, total {rs(b['total'])}" + (
+        msg += f" Cart: {b['count']} item{'s' if b['count'] != 1 else ''}, total {rs(b['total'])}" + (
             f" (add {rs(b['to_free'])} more for free delivery)." if b["to_free"] > 0 else ".")
         return {"reply": msg, "products": [], "cart": b}
 
@@ -537,7 +548,7 @@ class ShoppingAssistant:
             return {"reply": f"Your cart is empty. Delivery is free on orders of {rs(b['free_delivery_from'])} or more "
                              "(simulated).", "products": [], "cart": b}
         more = f" Add {rs(b['to_free'])} more for free delivery." if b["to_free"] else ""
-        return {"reply": f"Your cart: {b['count']} items, subtotal {rs(b['subtotal'])}, delivery "
+        return {"reply": f"Your cart: {b['count']} item{'s' if b['count'] != 1 else ''}, subtotal {rs(b['subtotal'])}, delivery "
                          f"{rs(b['delivery_fee']) if b['delivery_fee'] else 'free'} (simulated), total {rs(b['total'])}."
                          + more, "products": [], "cart": b}
 
@@ -553,6 +564,7 @@ def _sanitise(plan: Plan) -> Plan:
     return plan.model_copy(update={"query": q, "unsupported": sorted(set(found))})
 
 
+_ADDVERB = re.compile(r"\b(add|daal|daalo|dalo|daal do|dal do)\b")
 _AFFIRM = re.compile(r"\b(yes|yeah|haan|han|ha|ok|okay|theek|thik|sure|confirm|kar do|add kar|add karo|done|chalo|"
                      r"go ahead)\b")
 _NEGATE = re.compile(r"\b(no|nahi|nahin|nope|don'?t|mat|cancel|not|instead|wait)\b")
