@@ -607,3 +607,18 @@ def test_veg_guard_withdraws_flags_but_ignores_egg_free_wording():
     assert NON_VEG_WORDS.search("Tejgram Chicken Instant Noodles 70 g")
     assert not NON_VEG_WORDS.search("Egg-free Mayonnaise") and not NON_VEG_WORDS.search("Eggless Cake")
     assert NON_VEG_WORDS.search("Chicken Masala 100 g")      # a known false positive: conservative for veg shoppers
+
+
+def test_evaluator_presses_current_earlier_and_forged_buttons(shop, tmp_path):
+    from quickrank.assistant.evaluation import run
+    bench = {"about": "t", "conversations": [{"id": "b", "turns": [
+        {"user": "milk", "intent": "search"},
+        {"user": "add the first one", "intent": "add_to_cart", "proposes": True},
+        {"user": "make it 2", "intent": "add_to_cart", "proposes": True},
+        {"user": "yes", "button": "earlier", "intent": "confirm", "adds": False},
+        {"user": "yes", "button": "forged", "intent": "confirm", "adds": False},
+        {"user": "yes", "button": "current", "intent": "confirm", "adds": True, "cart_has_types": ["milk"]}]}]}
+    path = tmp_path / "b.json"
+    path.write_text(__import__("json").dumps(bench))
+    sm = run(shop, benchmark=path)["summary"]
+    assert sm["unsafe_cart_changes"] == 0 and sm["missed_confirmed_changes"] == 0 and sm["conversations_fully_correct"] == 1

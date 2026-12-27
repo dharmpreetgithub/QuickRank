@@ -47,10 +47,15 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
         s = Session()
         a = ShoppingAssistant(shop, s, planner=planner_factory(shop) if planner_factory else None)
         conv_ok = True
+        shown: list[str] = []                              # tokens of every proposal shown so far, oldest first
         for turn in conv["turns"]:
             cart_before = dict(s.cart)
+            # "button": the shopper presses the Yes button of the newest proposal shown ("current"), of the one
+            # before it ("earlier"), or sends a made-up token ("forged"); "user" is the text the button sends
+            button = {"current": shown[-1] if shown else "cnf-none", "earlier": shown[-2] if len(shown) > 1
+                      else "cnf-none", "forged": "cnf-0badc0de"}.get(turn.get("button"))
             try:
-                r = a.respond(turn["user"])
+                r = a.respond(turn["user"], button) if button else a.respond(turn["user"])
             except Exception as e:                         # a crash is a failed turn, not a failed run
                 rows.append({"conversation": conv["id"], "user": turn["user"], "intent": "CRASH", "ms": 0, "tokens": 0,
                              "cost_usd": 0.0, "planner": "?", "intent_ok": False, "constraint_fields": 1,
@@ -62,6 +67,8 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
                              "cart_state_ok": None, "understood": False, "reply": f"{type(e).__name__}: {e}"})
                 conv_ok = False
                 continue
+            if r.get("proposal"):
+                shown.append(r["proposal"]["confirmation"])
             plan, tools = r["plan"], _tools(t["tool"] for t in r["trace"])
             row = {"conversation": conv["id"], "user": turn["user"], "intent": plan["intent"], "ms": r["ms"],
                    "tokens": r["usage"].get("tokens_in", 0) + r["usage"].get("tokens_out", 0),
