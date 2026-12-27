@@ -25,7 +25,7 @@ replies are verified against them, and nothing goes into the cart until the shop
 | End to end: retrieve + re-rank | NDCG@10 +0.041 over retrieval order (p < 0.001); **7.7 ms p50** in-process over 1.2M products | Amazon ESCI, human labels |
 | Stock-aware, debiased, personalised | NDCG@10 **0.823** vs 0.510 (stock-blind BM25), 0% out-of-stock in top 10 | simulated shoppers |
 | Serving | dark-store search **1.3 ms p50**, ~500 req/s on one worker (2 vCPU) | measured |
-| Shopping assistant | 47 benchmark conversations: 100% safety invariants (real prices, budgets, cart only on confirmation, no unsupported claims); held-out first run 14/16 fully correct; 3 ms p50 per turn | fixed benchmark, simulated store |
+| Shopping assistant | 68 benchmark conversations: 100% safety invariants (real prices, budgets, cart only on confirmation, no unsupported claims); first runs on held-out sets 14/16 and 16/21 fully correct; 3 ms p50 per turn | fixed benchmarks, simulated store |
 
 Simulated and real results are kept apart everywhere; details and confidence intervals are in
 [docs/EVALUATION.md](docs/EVALUATION.md).
@@ -90,7 +90,7 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (102) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
+| Tests (107) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
 | Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
 | Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
 | Public demo (Streamlit) | **live**: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app (deployed from `main`; reboot recovery tested 26 Dec 2026) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
@@ -103,7 +103,7 @@ These came out of testing on real data, and each changed the design:
 ```bash
 pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
-make test                     # 102 tests, ~3 min (builds a small simulated world)
+make test                     # 107 tests, ~3 min (builds a small simulated world)
 export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
 make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)

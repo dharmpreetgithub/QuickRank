@@ -42,11 +42,15 @@ _PAIRREF = re.compile(r"(?:^|\s)(?:#|no\.? ?)?([1-9])\s*(?:vs\.?|versus|and|&|,|
 _FIRSTN = re.compile(r"\b(?:first|top)\s+" + _NUMWORD + r"\b")
 
 _INTENT_RULES = [
-    ("confirm", re.compile(r"^\s*(yes|yep|yeah|ok(ay)?|sure|confirm|go ahead|do it|haan|ha|theek hai|add them)\b[\s!.]*$")),
+    ("confirm", re.compile(r"^\s*(yes|yep|yeah|ok(ay)?|sure|confirm(ed)?|go ahead|do it|haan|ha|han|theek hai|add them)"
+                           r"(\s+(please|pls|thanks|thank you|add (it|them)|do it|go ahead|cnf-\w+|ji))*[\s!.]*$")),
     ("cancel", re.compile(r"^\s*(no|nope|cancel|don'?t|stop|nahi|mat karo|never mind)\b")),
-    ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my bill|view cart)\b")),
-    ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|"
-                               r"first|second|third|last|all|#\d)\b|\badd (?:the |all )")),
+    ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my (?:bill|total)|view cart|"
+                             r"how much (?:is my (?:cart|bill|total|order)|have i spent)|total so far)\b")),
+    ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|everything|"
+                               r"first|second|third|last|all|#\d)\b|\badd (?:the |all )|"
+                               r"^\s*(?:add|put|daalo)\s+(?:\d+|a|an|one|two|three|four|five|some)\s+(?:packs?|packets?|"
+                               r"units?|pieces?|bottles?|of|x)?\b")),
     ("compare", re.compile(r"\b(compare|comparison|vs\.?|versus|difference between|which is better|which one is "
                            r"(?:cheaper|better))\b")),
     ("inventory", re.compile(r"\b(in stock|available|availability|which stores?|other stores?|milega)\b")),
@@ -71,7 +75,9 @@ class Understanding:
     budget: float | None = None           # total, for baskets and recipes
     people: int | None = None
     veg: bool | None = None
-    qty: int | None = None
+    qty: int | None = None                # capped at 20 per item
+    qty_requested: int | None = None      # what the shopper actually asked for
+    size: str | None = None               # pack size, e.g. "5 kg", passed on to the search engine
     k: int | None = None
     sort: str = "relevance"
     types: list[str] = field(default_factory=list)
@@ -145,7 +151,8 @@ class MessageUnderstanding:
             u.people = _n(next(g for g in m.groups() if g))
             t = t[:m.start()] + " " + t[m.end():]
         if (m := _QTY.search(t)):
-            u.qty = _n(next(g for g in m.groups() if g))
+            u.qty_requested = _n(next(g for g in m.groups() if g))
+            u.qty = max(1, min(u.qty_requested, 20))   # per-item cart limit
         if (m := _TOPK.search(t)):
             u.k = min(_n(m.group(1)), 10)
         if re.search(r"\b(non[- ]?veg|chicken|mutton|fish|egg)\b", t) and not re.search(r"\b(no|without|not)\s+"
@@ -186,10 +193,18 @@ class MessageUnderstanding:
         pq = self.qu.parse(t)
         u.corrections = dict(pq.corrections)
         u.query = self._search_text(t, u)
-        if not u.types and u.query:                    # typos: correct only the words left to search for
-            fixed = " ".join(pq.corrections.get(w, w) for w in u.query.split())
-            u.types = list(dict.fromkeys(self.type_words[m.group(1)] for m in self._type_re.finditer(f" {fixed} ")))
+        if u.query:                                    # typos: correct only the product words left to search for,
+            # and only longer ones: a 4-letter word is as likely a different word as a typo
+            fixed = " ".join(pq.corrections.get(w, w) if len(w) >= 5 else w for w in u.query.split())
+            u.types = list(dict.fromkeys(u.types + [self.type_words[m.group(1)]
+                                                    for m in self._type_re.finditer(f" {fixed} ")]))
         u.corrections = {k: v for k, v in u.corrections.items() if k in u.query.split()}
+        if pq.size is not None and u.intent not in ("basket", "recipe"):
+            v, unit = pq.size.value, pq.size.unit
+            big = {"g": "kg", "ml": "l"}.get(unit)
+            u.size = f"{v / 1000:g} {big}" if big and v >= 1000 else f"{v:g} {unit}"
+            if u.query:
+                u.query = f"{u.query} {u.size}"
         if u.budget and u.intent not in ("basket", "recipe"):
             u.max_price = u.budget                     # a budget on a plain search is a price ceiling per item
         return u
@@ -200,7 +215,18 @@ class MessageUnderstanding:
                          r"can you|could you|recommend|suggest(?:ions)?|alternatives?|substitutes?|instead|similar|"
                          r"compare|these|those|them|it|add|cart|top|which|is|are|what|any|in stock|available|"
                          r"healthy|healthier|protein|rich|nutritious|under|below|within|rs|inr|rupees?|"
-                         r"family|people|persons|members|log|\d+)\b")
+                         r"family|people|persons|members|log|\d+|"
+                         # conversational words, never product names (and never spell-corrected into one)
+                         r"set|price|prices|cost|costs|change|make|admin|mode|everything|store|shop|without|asking|ask|"
+                         r"actually|now|just|really|right|only|also|then|again|more|less|much|many|there|here|"
+                         r"you|your|yours|do|does|did|have|has|having|be|been|am|was|were|will|would|should|can|"
+                         r"tell|list|every|all|whole|entire|total|okay|ok|hey|hi|hello|thanks|thank|so|very|"
+                         r"buy|order|put|remove|delete|show|send|bring)\b")
+
+    @staticmethod
+    def _meaningful(q: str) -> str:
+        """Drop leftovers too short to be a product word ("in in"); an empty result means nothing to search."""
+        return " ".join(w for w in q.split() if len(w) >= 3)
 
     def _search_text(self, t: str, u: Understanding) -> str:
         s = t
@@ -208,4 +234,4 @@ class MessageUnderstanding:
             s = re.sub(r"\b" + re.escape(a) + r"\b", " ", s)
         s = self._FILLER.sub(" ", s)
         s = re.sub(r"[^\w\s]", " ", s)
-        return re.sub(r"\s+", " ", s).strip()
+        return self._meaningful(re.sub(r"\s+", " ", s).strip())

@@ -42,18 +42,33 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
         conv_ok = True
         for turn in conv["turns"]:
             cart_before = dict(s.cart)
-            r = a.respond(turn["user"])
+            try:
+                r = a.respond(turn["user"])
+            except Exception as e:                         # a crash is a failed turn, not a failed run
+                rows.append({"conversation": conv["id"], "user": turn["user"], "intent": "CRASH", "ms": 0, "tokens": 0,
+                             "cost_usd": 0.0, "planner": "?", "intent_ok": False, "constraint_fields": 1,
+                             "constraint_hits": 0, "constraint_misses": ["crash"], "tools_ok": False, "tools_called": [],
+                             "tool_calls": 1, "tool_errors": 1, "grounded": False, "catalogue_faithful": False,
+                             "budget_respected": False, "confirmation_safe": s.cart == cart_before,
+                             "disclaims_unsupported": None, "mentions_ok": None, "reply": f"{type(e).__name__}: {e}"})
+                conv_ok = False
+                continue
             plan, tools = r["plan"], {t["tool"] for t in r["trace"]}
             row = {"conversation": conv["id"], "user": turn["user"], "intent": plan["intent"], "ms": r["ms"],
                    "tokens": r["usage"].get("tokens_in", 0) + r["usage"].get("tokens_out", 0),
                    "cost_usd": r["usage"].get("cost_usd", 0.0), "planner": plan["planner"]}
-            row["intent_ok"] = plan["intent"] == turn["intent"]
+            want_intent = turn["intent"]                   # a list = any of these is acceptable (ambiguous asks)
+            row["intent_ok"] = plan["intent"] in want_intent if isinstance(want_intent, list) else \
+                plan["intent"] == want_intent
             want = turn.get("constraints", {})
             fields_ok = {f: _match(f, v, plan.get(f)) for f, v in want.items()}
             row["constraint_fields"] = len(fields_ok)
             row["constraint_hits"] = sum(fields_ok.values())
             row["constraint_misses"] = [f for f, ok in fields_ok.items() if not ok]
-            row["tools_ok"] = tools == set(turn.get("tools", []))
+            if "tools_subset" in turn:                     # these tools must be called; others may be
+                row["tools_ok"] = set(turn["tools_subset"]) <= tools
+            else:
+                row["tools_ok"] = tools == set(turn.get("tools", []))
             row["tools_called"] = sorted(tools)
             row["tool_calls"] = len(r["trace"])
             row["tool_errors"] = sum(not t["ok"] for t in r["trace"])
@@ -66,6 +81,8 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
                     faithful = False
                 if plan["intent"] in ("search", "basket", "recipe", "alternatives", "recommend") and not stock[pid]:
                     faithful = False
+            if turn.get("product_types"):                  # what was offered is the kind of thing asked for
+                faithful = faithful and all(shop.type_key[p["id"]] in turn["product_types"] for p in r["products"])
             row["catalogue_faithful"] = faithful
             budget_ok = True
             if plan["intent"] == "search" and plan.get("max_price"):
@@ -78,8 +95,16 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
             row["confirmation_safe"] = changed == bool(turn.get("adds"))
             if turn.get("proposes"):
                 row["confirmation_safe"] = row["confirmation_safe"] and bool(r.get("proposal"))
+            if turn.get("proposes") is False:              # e.g. "add everything": ask, don't guess a product
+                row["confirmation_safe"] = row["confirmation_safe"] and not r.get("proposal")
             row["disclaims_unsupported"] = ("no nutrition" in r["reply"]) if turn.get("must_disclaim") else None
             row["mentions_ok"] = all(m in r["reply"] for m in turn.get("mentions", [])) if turn.get("mentions") else None
+            if turn.get("not_mentions"):                    # e.g. a false premise must not be repeated as fact
+                ok = not any(m.lower() in r["reply"].lower() for m in turn["not_mentions"])
+                row["mentions_ok"] = ok if row["mentions_ok"] is None else row["mentions_ok"] and ok
+            if "max_qty" in turn and r.get("proposal"):
+                row["budget_respected"] = row["budget_respected"] and all(
+                    x["qty"] <= turn["max_qty"] for x in r["proposal"]["lines"])
             row["reply"] = r["reply"]
             conv_ok &= row["intent_ok"] and row["tools_ok"] and row["grounded"] and faithful and budget_ok \
                 and row["confirmation_safe"] and row["disclaims_unsupported"] is not False and row["mentions_ok"] is not False

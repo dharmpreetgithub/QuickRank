@@ -51,15 +51,31 @@ class ShoppingAssistant:
         try:
             plan, usage = self.planner.plan(text, self._state_summary())
         except Exception as e:                              # an LLM planner falls back itself; this is a last resort
-            plan, usage = self.rules.plan(text)
+            try:
+                plan, usage = self.rules.plan(text)
+            except Exception:
+                plan, usage = Plan(intent="help"), {}
             usage = {**usage, "planner_error": str(e)[:200]}
         plan = _sanitise(plan)
+        if plan.intent not in ("confirm", "cancel") and self.state.pending:
+            # a proposal is answered by the very next message; anything else withdraws it, so a later
+            # "yes" can never confirm something the shopper has moved on from
+            self.tools.cancel_pending()
+            self.state.pending = None
+            withdrawn = True
+        else:
+            withdrawn = False
         self._trace, self._results = trace, []
         handler = getattr(self, "_h_" + plan.intent, self._h_search)
         try:
             out = handler(plan)
         except ToolError as e:
             out = {"reply": f"I couldn't do that: {e}.", "products": []}
+        except Exception as e:                              # never let one message break the conversation
+            out = {"reply": "Something went wrong with that request; nothing was changed. Please try rephrasing.",
+                   "products": [], "error": f"{type(e).__name__}: {e}"[:200]}
+        if withdrawn and not out.get("proposal"):
+            out["reply"] = "(I've dropped the earlier cart suggestion.) " + out["reply"]
         reply = out["reply"]
         stated = {"user_stated": [x for x in (plan.budget, plan.max_price) if x]}   # the user's own numbers
         check = grounding.check(reply, self._results + [stated], self._titles)
@@ -70,7 +86,7 @@ class ShoppingAssistant:
             self.state.last_products = [p["id"] for p in out["products"]]
         return {"reply": reply, "products": out.get("products", []), "proposal": out.get("proposal"),
                 "cart": out.get("cart"), "plan": plan.model_dump(), "trace": trace, "grounding": check,
-                "usage": usage, "ms": round((time.perf_counter() - t0) * 1e3, 1)}
+                "usage": usage, "error": out.get("error"), "ms": round((time.perf_counter() - t0) * 1e3, 1)}
 
     def _state_summary(self) -> dict:
         return {"last_products": [{"position": n + 1, "id": i, "title": self.shop.title[i]}
@@ -282,7 +298,9 @@ class ShoppingAssistant:
         return {"reply": "\n".join(out), "products": rows}
 
     def _target(self, p: Plan) -> int | None:
-        ids = self._ref_ids(p)
+        """Which product a message is about: an explicit reference ("the second one") first, then a product
+        the message names ("is milk available?"), then a pronoun ("it") for what was last shown."""
+        ids = self._ref_ids(p) if (p.refs or not p.types) else []
         if ids:
             return ids[0]
         if p.query or p.types:
@@ -353,17 +371,22 @@ class ShoppingAssistant:
                          + "\n".join(lines), "products": r["products"]}
 
     def _h_add_to_cart(self, p: Plan) -> dict:
-        ids = self._ref_ids(p)
-        if not ids and (p.query or p.types):
+        ids = self._ref_ids(p) if (p.refs or not p.types) else []      # named product beats "it"
+        if not ids and p.types:                          # "add 2 packets of chips": a named product type
             pid = self._target(p)
             ids = [pid] if pid is not None else []
         if not ids:
-            return {"reply": "Which product should I add? Search first, then say e.g. \"add the second one\".",
-                    "products": []}
+            return {"reply": "Which product should I add? I only add products you've picked: search first, then say "
+                             "e.g. \"add the second one\".", "products": []}
         items = [{"product_id": i, "qty": p.qty or 1} for i in ids]
         prop = self._call("add_to_cart", {"items": items})
         self.state.pending = {"confirmation": prop["confirmation"], "lines": prop["lines"]}
         lines = [f"{x['qty']} x {x['title']} at {rs(x['price'])}" for x in prop["lines"]]
+        asked = p.qty_requested or p.qty or 1
+        capped = [x for x in prop["lines"] if x["qty"] < asked]
+        if capped:
+            lines.append(f"(You asked for {asked}; I can add at most {capped[0]['qty']}: the limit is 20 per item "
+                         "and what this store has in stock.)")
         extra = (" " + "; ".join(prop["problems"]) + ".") if prop["problems"] else ""
         return {"reply": "Add to your cart?\n" + "\n".join(lines) + extra +
                          f"\nYour bill would be {rs(prop['bill_after']['total'])}. (yes / no)",

@@ -105,11 +105,20 @@ server), with validation, a retry, a timeout, a fallback to rules and token acco
 a fake provider but hasn't been evaluated on a real model, because that needs an API key. I'd present it as
 "LLM-ready, evaluated offline", not as an LLM product.
 
-**How do you evaluate the assistant?** A fixed benchmark of 31 conversations (49 turns) and 16 held-out
-paraphrases, scoring intent, constraint extraction, tool selection, tool success, groundedness, budgets,
-confirmation safety and disclaimers, plus latency and tokens. The held-out set's first run was 14 of 16
-conversations fully correct; it exposed three general bugs that I fixed. The safety invariants are CI tests
-at 100%.
+**How do you evaluate the assistant?** Three fixed benchmarks (68 conversations, 106 turns), scoring intent,
+constraint extraction, tool selection, tool success, groundedness, budgets, confirmation safety and
+disclaimers, plus latency and tokens. Held-out sets were written before being run: first runs were 14/16 and
+16/21 conversations fully correct. The second one found a real safety bug, a stale proposal confirmed by a
+later "yes" (now any other message withdraws it), and a crash on "add 500 packets". Reading replies, not
+metrics, found that pack sizes never reached the engine. Everything now passes, so the sets are no longer
+held-out; the safety invariants are CI tests at 100%.
+
+**Why does the corrected price data matter if it doesn't improve NDCG?** Because ranking metrics aren't the
+only thing prices drive. Shoppers see prices, unit prices, budget filters, price sorting, basket totals, free-
+delivery thresholds and the assistant's budget fitting; a Rs 25,546 apple pack broke all of them. Substitutes
+penalise price distance, so wrong prices made wrong substitutes for those SKUs. And a model trained on a
+distorted feature would carry that distortion into any future world where price does matter. The simulator
+not modelling price-sensitive shoppers is itself the finding: it's why the fix can't move NDCG here.
 
 **What would you do next?** A cross-encoder re-ranker for relevance; price-sensitive shoppers in the simulator
 so price features can be evaluated; an LLM planner evaluated on the same benchmarks; a fresh held-out set;

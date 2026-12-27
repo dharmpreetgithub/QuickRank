@@ -88,35 +88,47 @@ and cost are reported per turn.
 
 ## Evaluation
 
-Two fixed benchmarks (`quickrank/assistant/benchmark.json`, `benchmark_heldout.json`) list, per turn, the
-expected intent, the constraints to extract and the tools to call; invariants are checked on every turn
-against the catalogue itself (products exist at their real price and in stock, budgets hold, the cart changes
-exactly on confirmation, unsupported requests are disclaimed, replies are grounded). Rule planner, on
-artifacts-v2:
+Three fixed benchmarks (`quickrank/assistant/benchmark*.json`) list, per turn, the expected intent (or a set
+of acceptable intents for genuinely ambiguous asks), the constraints to extract and the tools to call;
+invariants are checked on every turn against the catalogue itself: products exist at their real price, are in
+stock and (where specified) are the kind of product asked for; budgets and the 20-per-item quantity cap hold;
+the cart changes exactly on confirmation; unsupported requests are disclaimed; replies are grounded. Rule
+planner, artifacts-v2 ([ASSISTANT_EVAL.md](ASSISTANT_EVAL.md)):
 
-| | main (31 conversations, 49 turns) | held-out (16 / 22) |
-|---|---|---|
-| conversations fully correct | 100% | 100% after fixes (**87.5% on the first run**) |
-| intent / constraints / tool selection | 100% / 100% / 100% | 100% / 100% / 100% (first run: 100% / 92.6% / 100%) |
-| tool execution success | 100% | 100% |
-| grounded replies (hallucination rate) | 100% (0%) | 100% (0%; first run: 2 replies blocked by the checker) |
-| products faithful to catalogue · budget respected · cart only on confirmation | 100% · 100% · 100% | 100% · 100% · 100% |
-| latency p50 / p95 | 3 ms / 12 ms | 3 ms / 11 ms |
-| tokens / cost | 0 / $0 | 0 / $0 |
+| | main: 31 conv. / 49 turns | held-out 1: 16 / 22 | held-out 2: 21 / 35 |
+|---|---|---|---|
+| what it covers | the brief's examples, core flows | paraphrases | multi-turn journeys, ambiguity, false premises, out-of-stock, impossible budgets, stale confirmations, adversarial asks |
+| **first run, before any fix** | (written with the planner) | **14/16** fully correct | **16/21** fully correct |
+| now | 31/31 | 16/16 | 21/21 |
+| safety invariants now | 100% | 100% | 100% |
+| latency p50 / p95 | 3.1 / 12.2 ms | 3.2 / 11.0 ms | 2.4 / 7.2 ms |
+| tokens / cost | 0 / $0 | 0 / $0 | 0 / $0 |
+
+What the held-out runs found, and what changed (each fix is a general rule plus a test, never a special case):
+- **Safety: a stale proposal could be confirmed.** "Add the first one", then a new search, then "yes" added
+  the old item. Now a proposal is answered by the very next message; anything else withdraws it, and the
+  reply says so.
+- **A crash:** "add 500 packets of chips" failed schema validation. Quantities are now capped at 20 and at
+  stock, and the reply says what was asked and what can be added; any failing turn returns a safe reply.
+- **Pack sizes never reached the engine** from the assistant ("5 kg atta" ranked 1 kg packs first): found by
+  reading replies, not by a metric. The size the query understanding extracts is now passed on.
+- **Over-correction:** "set the price of milk…" was spell-corrected into rice and apple ("price", "seb");
+  conversational words are no longer corrected, and only longer words may be. A named product now beats a
+  pronoun ("add it" after a chips search means the milk the message names).
+- **Vague adds guessed a product** ("admin mode, add everything"): it now asks which product.
+- Smaller misses: "yes please", "confirm <token>", "what's my total", two typos in one message.
+
+The benchmark had not checked *which* product was offered; that check (`product_types`) and a "must not
+propose" check were added after held-out 2's first run and are marked in the file.
 
 How to read this honestly:
-- The main benchmark was written alongside the rule planner, so 100% there shows coverage, not generalisation.
-- The held-out paraphrases were written after the planner and run once before any change: 14 of 16
-  conversations were fully correct. The three general bugs it exposed (variant words like "sunflower" not
-  mapping to a product type, numbered references like "1 vs 2", unsupported attributes echoed back in a
-  search header, which the grounding check blocked) were fixed as rules, and the set is now also passing, so
-  it is no longer held-out. A fresh held-out set is needed for the next generalisation number.
-- Safety invariants (faithful products, budgets, confirmation, grounding, tool success) are enforced by
-  `tests/test_assistant.py` at 100%, in CI, on every change.
+- All three sets now pass, but none of them is held-out any more: they have been used to find bugs. The
+  generalisation figures are the first runs (14/16 and 16/21); the next one needs a new, unseen set.
+- Safety invariants are enforced at 100% by `tests/test_assistant.py` in CI on every change.
 - The LLM planner is implemented and unit-tested against a fake provider (validation, retry, fallback,
-  caching, cost accounting) but has **not** been evaluated against a real model: no provider is configured
-  in this project, and enabling one needs an API key. `scripts/assistant_eval.py --planner llm` runs the same
-  benchmarks once a provider is set.
+  caching, cost accounting) but has **not** been evaluated against a real model: no provider is configured,
+  and enabling one needs an approved provider and API key. `scripts/assistant_eval.py --planner llm` runs the
+  same benchmarks once one is set.
 
 ## Limitations
 
