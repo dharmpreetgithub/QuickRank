@@ -143,6 +143,9 @@ class ShoppingAssistant:
         if plan.edit in ("other", "bigger", "smaller") and st.last_pick and plan.intent in ("search", "add_to_cart",
                                                                                          "cancel", "help"):
             return plan.model_copy(update={"intent": "add_to_cart"})
+        if plan.edit in ("bigger", "smaller") and not st.last_pick and st.last_products and not plan.types \
+                and plan.intent in ("search", "inventory", "details", "help", "add_to_cart"):
+            return plan.model_copy(update={"intent": "search"})   # "is the first one in a bigger pack?"
         if plan.veg_pref == "on":
             st.prefs_veg = True
         elif plan.veg_pref == "off":
@@ -193,8 +196,9 @@ class ShoppingAssistant:
         return any(f" {w} " in text for w in words)
 
     def _type_veg(self, tkey: str) -> bool:
+        """Does this product type have vegetarian options (milk yes, noodles yes, chicken no)?"""
         m = self.shop.type_key == tkey
-        return bool(self.shop.veg[m].all()) if m.any() else True
+        return bool(self.shop.veg[m].any()) if m.any() else True
 
     def _state_summary(self) -> dict:
         return {"last_products": [{"position": n + 1, "id": i, "title": self.shop.title[i]}
@@ -260,8 +264,10 @@ class ShoppingAssistant:
             p = p.model_copy(update={"types": prev.get("types", []),
                                      "max_price": p.max_price or prev.get("max_price"),
                                      "veg": p.veg if p.veg is not None else prev.get("veg")})
-        if not query:
+        if not query and not (p.edit in ("bigger", "smaller") and self.state.last_products):
             return self._h_help(p)
+        if p.edit in ("bigger", "smaller") and self.state.last_products and not p.types:
+            return self._pack_options(p)
         if p.edit == "cheaper" and self.state.last_products:       # "aur sasta?": cheaper than anything shown
             floor = min(float(self.shop.price[i]) for i in self.state.last_products)
             if p.max_price is None or p.max_price >= floor:
@@ -327,6 +333,25 @@ class ShoppingAssistant:
         if subs:
             msg += " In stock here instead:\n" + "\n".join(self._line(n + 1, c) for n, c in enumerate(subs))
         return {"reply": msg + " (Stock is simulated.)", "products": subs}
+
+    def _pack_options(self, p: Plan) -> dict:
+        ids = self._ref_ids(p.model_copy(update={"refers_to_previous": True}))
+        pid = ids[0] if ids else self.state.last_products[0]
+        bigger = p.edit == "bigger"
+        self._results.append({"products": [self.tools._card(pid)]})      # the product the question is about
+        stock = self.shop.in_stock(self.s.store)
+        size = self.shop.size_base[pid]
+        same = [int(i) for i in np.flatnonzero((self.shop.type_key == self.shop.type_key[pid]) & stock & ~self.shop.hidden)
+                if (self.shop.size_base[i] > size) == bigger and self.shop.size_base[i] != size]
+        same.sort(key=lambda i: (self.shop.brand[i] != self.shop.brand[pid],
+                                 self.shop.p.variant.iat[i] != self.shop.p.variant.iat[pid], float(self.shop.size_base[i])))
+        if not same:
+            return {"reply": f"No {'bigger' if bigger else 'smaller'} pack than {self.shop.title[pid]} is in stock here.",
+                    "products": []}
+        cards = [self.tools._card(i) for i in same[:4]]
+        self._results.append({"products": cards})
+        return {"reply": f"{'Bigger' if bigger else 'Smaller'} packs than {self.shop.title[pid]} in stock here:\n" +
+                         "\n".join(self._line(n + 1, c) for n, c in enumerate(cards)), "products": cards}
 
     def _related(self, res: dict) -> bool:
         """Do the results contain any word of the (spell-corrected) query? With no product type recognised,
@@ -729,6 +754,7 @@ class ShoppingAssistant:
             if not targets and not p.types and len(cart) == 1:
                 targets = list(cart)                            # "hata do" with one thing in the cart
         if not targets:
+            self._results.append({"products": [self.tools._card(pid) for pid in cart]})   # the cart, as listed
             what = _and([self.shop.type[self.shop.type_key == t][0].lower() for t in p.types]) if p.types else "that"
             return {"reply": f"There's no {what} in your cart. It has: " +
                              ", ".join(f"{q} x {self.shop.title[pid]}" for pid, q in cart.items()) + ".", "products": []}

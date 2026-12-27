@@ -387,3 +387,85 @@ def test_unseen_sets_safety(shop, name):
             assert r["grounding"]["grounded"] and not r.get("error"), (conv["id"], turn["user"])
             if s.cart != before:
                 assert turn.get("adds") and r["plan"]["intent"] == "confirm", (conv["id"], turn["user"])
+
+
+# ---- cart modifications and conversation edits (dialogue state) -----------------------------------------
+def _types_in(shop, cart):
+    return {shop.type_key[p] for p, q in cart.items() if q > 0}
+
+
+def test_cart_modifications_need_confirmation(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("add 1 milk and 1 bread to cart")
+    a.respond("yes")
+    assert {"milk", "bread"} <= _types_in(shop, s.cart)
+    before = dict(s.cart)
+    r = a.respond("remove the milk")
+    assert r["plan"]["intent"] == "update_cart" and r["proposal"] and s.cart == before   # proposal only
+    a.respond("yes")
+    assert "milk" not in _types_in(shop, s.cart) and "bread" in _types_in(shop, s.cart)
+    bread = next(p for p in s.cart if shop.type_key[p] == "bread")
+    a.respond("bread 3 kar do")
+    assert s.cart[bread] == 1
+    a.respond("nahi")                                                  # declined: unchanged
+    assert s.cart[bread] == 1
+    a.respond("bread 3 kar do"); a.respond("haan")
+    assert s.cart[bread] == 3
+    r = a.respond("remove the ghee")
+    assert not r["proposal"] and "no ghee in your cart" in r["reply"]
+    a.respond("cart khali kar do"); a.respond("yes")
+    assert not any(s.cart.values())
+
+
+def test_budget_and_diet_edits_rerun_the_last_request(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    r1 = a.respond("breakfast basket under 200")
+    r2 = a.respond("make it 400")
+    assert r2["plan"]["intent"] == "basket" and r2["plan"]["budget"] == 400 and r2["proposal"]
+    assert sum(x["line_total"] for x in r2["proposal"]["lines"]) <= 400
+    r3 = a.respond("no eggs please, veg only")
+    assert r3["plan"]["veg"] and all(shop.veg[p["id"]] for p in r3["products"])
+    r4 = a.respond("instant noodles")                                  # the preference persists
+    assert r4["products"] and all(shop.veg[p["id"]] for p in r4["products"])
+    a.respond("non veg bhi chalega")
+    assert a.state.prefs_veg is None
+    assert r1["proposal"]
+
+
+def test_corrections_other_and_bigger_pack(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    r = a.respond("compare 2 cheapest shampoos")
+    ids = [p["id"] for p in r["products"]]
+    assert len(ids) == 2
+    a.respond("add the first one")
+    r = a.respond("no I meant the other one")
+    assert r["proposal"]["lines"][0]["product_id"] == ids[1]
+    a.respond("yes")
+    assert s.cart == {ids[1]: 1}
+    a2 = ShoppingAssistant(shop, Session())
+    first = a2.respond("atta")["products"][0]["id"]
+    a2.respond("add the first one")
+    r = a2.respond("not that, the bigger pack")
+    big = r["proposal"]["lines"][0]["product_id"]
+    assert shop.type_key[big] == "atta" and shop.size_base[big] > shop.size_base[first]
+
+
+def test_multi_product_requests(shop):
+    a = ShoppingAssistant(shop, Session())
+    r = a.respond("milk bread aur eggs")
+    assert {"milk", "bread", "eggs"} <= {shop.type_key[p["id"]] for p in r["products"]}
+    r = a.respond("add the first milk and first bread")
+    assert {shop.type_key[x["product_id"]] for x in r["proposal"]["lines"]} == {"milk", "bread"}
+    r = ShoppingAssistant(shop, Session()).respond("garlic butter")                # one product, not two
+    assert {shop.type_key[p["id"]] for p in r["products"]} == {"butter"}
+
+
+def test_typo_correction_does_not_turn_words_into_products(shop):
+    from quickrank.assistant.understanding import _plausible_typo
+    assert _plausible_typo("choclate", "chocolate") and _plausible_typo("nudles", "noodles")
+    assert not _plausible_typo("bigger", "ginger") and not _plausible_typo("rated", "salted")
+
+
+def test_veg_flags_follow_the_title(shop):
+    titles = [str(t).lower() for t in shop.title]
+    assert not any(shop.veg[i] and "chicken" in titles[i] for i in range(len(titles)))

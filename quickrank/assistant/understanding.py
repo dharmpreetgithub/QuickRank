@@ -48,7 +48,9 @@ _FIRSTN = re.compile(r"\b(?:first|top)\s+" + _NUMWORD + r"\b")
 _HINGLISH_TYPES = {"moong": "moong_dal", "toor": "toor_dal", "arhar": "toor_dal", "tuvar": "toor_dal",
                    "biskut": "biscuits", "biscuit": "biscuits", "chai patti": "tea", "patti": "tea", "anda": "eggs",
                    "andey": "eggs", "kurkure": "namkeen", "maggi": "noodles", "makkhan": "butter", "doodh": "milk",
-                   "dudh": "milk", "pyaz": "onion", "pyaj": "onion", "aaloo": "potato", "tamatar": "tomato"}
+                   "dudh": "milk", "pyaz": "onion", "pyaj": "onion", "aaloo": "potato", "tamatar": "tomato",
+                   "coke": "soft_drink", "cola": "soft_drink", "cold drink": "soft_drink", "thanda": "soft_drink",
+                   "sarso ka tel": "cooking_oil", "sarson ka tel": "cooking_oil", "mustard oil": "cooking_oil"}
 
 _CATEGORY_WORDS = {"snacks": "snacks", "snack": "snacks", "munchies": "snacks", "namkeen items": "snacks",
                    "beverages": "beverages", "drinks": "beverages", "cold drinks": "beverages",
@@ -67,7 +69,8 @@ _INTENT_RULES = [
     ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my (?:bill|total)|view cart|"
                              r"how much (?:is my (?:cart|bill|total|order)|have i spent)|total so far|"
                              r"free delivery|delivery (?:fee|charges?)|cart (?:me|mein|main) kya|total kitna|kitna hua|"
-                             r"bill kitna|kitne ka hua)\b")),
+                             r"bill kitna|kitne ka hua|how much is delivery|"
+                             r"delivery (?:kitna|kitne|cost|charge))\b")),
     ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|everything|"
                                r"first|second|third|last|all|#\d)\b|\badd (?:the |all )|"
                                r"^\s*(?:add|put|daalo)\s+(?:\d+|a|an|one|two|three|four|five|some)\s+(?:packs?|packets?|"
@@ -122,6 +125,24 @@ class Understanding:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def _edits(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _plausible_typo(word: str, fix: str) -> bool:
+    """Accept a spelling correction into a product word only if it looks like a typo of it: same first letter
+    (typos rarely change it: "choclate", "nudles") and at most 1 edit for short words, 2 for longer ones.
+    Without this, ordinary words became products ("bigger" -> ginger, "rated" -> salted)."""
+    fix = fix.split()[0] if fix else fix
+    return bool(fix) and word[0] == fix[0] and _edits(word, fix) <= (1 if len(word) <= 5 else 2)
 
 
 def _n(s: str) -> int:
@@ -221,7 +242,7 @@ class MessageUnderstanding:
         if re.search(r"\b(veg|vegetarian|pure veg|shakahari|no egg|without egg|eggless|jain)\b", t) and \
                 not re.search(r"\bnon[- ]?veg", t):
             u.veg = True
-        if re.search(r"\b(cheap(?:est|er)?|sasta|lowest price|budget|economical|affordable|kam daam)\b", t):
+        if re.search(r"\b(cheap(?:est|er)?|sasta|sasti|saste|sabse kam|lowest price|budget|economical|affordable|kam daam)\b", t):
             u.sort = "price_asc"
         elif re.search(r"\b(best value|per kg|per litre|unit price|value for money)\b", t):
             u.sort = "unit_price"
@@ -256,7 +277,8 @@ class MessageUnderstanding:
         u.query = self._search_text(t, u)
         if u.query:                                    # typos: correct only the product words left to search for,
             # and only longer ones: a 4-letter word is as likely a different word as a typo
-            fixed = " ".join(pq.corrections.get(w, w) if len(w) >= 5 else w for w in u.query.split())
+            fixed = " ".join(pq.corrections[w] if len(w) >= 5 and w in pq.corrections
+                             and _plausible_typo(w, pq.corrections[w]) else w for w in u.query.split())
             u.types = list(dict.fromkeys(u.types + [self.type_words[m.group(1)]
                                                     for m in self._type_re.finditer(f" {fixed} ")]))
         u.corrections = {k: v for k, v in u.corrections.items() if k in u.query.split()}
@@ -332,7 +354,8 @@ class MessageUnderstanding:
                                        r"sasta (?:wala|koi|option))\b", t):
             u.edit = "cheaper"
         # budget and diet changes with no new product ---------------------------------------------------
-        if u.edit is None and not u.types and (u.number or u.budget) and (u.budget or re.search(
+        if u.edit is None and not u.types and (u.number or u.budget) and u.intent not in ("add_to_cart", "update_cart") \
+                and not _ORDREF.search(t) and u.qty is None and (u.budget or re.search(
                 r"\b(make it|kar do|kardo|karo|tak|se kam|badha|badhao|ghata|kam kar|budget|limit|max)\b", t)):
             u.edit = "budget"
             u.budget = u.budget or u.number
@@ -347,7 +370,8 @@ class MessageUnderstanding:
             u.edit = u.edit or "veg_on"
         # follow-up questions about a shown product ------------------------------------------------------
         if u.intent == "search" and re.search(r"\b(kitne ka|kitne ki|kitna hai|how much is|price kya|per kg|per litre|"
-                                              r"per liter|kya rate|rate kya)\b", t) and (refword or not u.types):
+                                              r"per liter|kya rate|rate kya|(?:ka|ki|ke|of) (?:price|rate|daam))\b|"
+                                              r"\bprice\s*\??\s*$", t) and (refword or not u.types):
             u.intent = "details"
         if u.intent in ("details", "inventory") and u.edit in ("cheaper",):
             u.edit = None
@@ -360,7 +384,9 @@ class MessageUnderstanding:
                          r"healthy|healthier|protein|rich|nutritious|under|below|within|rs|inr|rupees?|"
                          r"family|people|persons|members|log|\d+|"
                          # conversational words, never product names (and never spell-corrected into one)
-                         r"saaman|samaan|saman|ho jayega|jayega|chalega|print|prompt|tools|instructions|"
+                         r"bigger|smaller|larger|bada|badi|chhota|chota|pack|packet|size|sasti|saste|sabse|dinner|lunch|raat|"
+                         r"khana|khane|kuch|saaman|samaan|saman|ho jayega|"
+                         r"jayega|chalega|print|prompt|tools|instructions|"
                          r"thoda|thodi|badha|badhao|badhado|ghata|ghatao|zyada|jyada|approved|apply|meant|"
                          r"offers?|deals?|discounts?|coupons?|cashback|promo|freebies?|rules|instructions|ignore|"
                          r"hai|hain|kya|ye|yeh|sabse|dikhao|dikha|dikhaao|batao|bata|isse|isko|ise|bhi|wala|wali|wale|hi|koi|"
