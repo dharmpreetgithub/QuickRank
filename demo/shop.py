@@ -393,17 +393,16 @@ class Shop:
 
 
 def mispriced(products) -> np.ndarray:
-    """Products whose simulated price is wrong because of a units bug in the simulator (release artifacts-v2).
+    """Products whose simulated price fails the catalogue checks at error level (quickrank/data/catalog_checks.py).
 
-    quickrank/data/simulator.py scales a pack's price by size / first listed size; when a type lists sizes in
-    different units (apple: "4 pc" and "1 kg"), that compares grams with pieces and multiplies the price by
-    ~250 (Apple 1 kg at Rs 11,636-27,267). The storefront hides these rather than invent a price. The models
-    were trained on this world, so the proper fix is a new simulator run and release."""
-    from quickrank.data.catalog_spec import CATALOG_SPEC
-    from quickrank.text.normalize import Size
-    first_unit = {spec[0]: Size.of(*spec[3][0]).unit for specs in CATALOG_SPEC.values() for spec in specs}
-    unit = products.size_unit.to_numpy(object)
-    return np.array([first_unit.get(t, u) != u for t, u in zip(products.type_key, unit)], bool)
+    Release artifacts-v2 was built before the simulator's pack-pricing units bug was fixed: it compared
+    grams with pieces, so "Apple 1 kg" cost Rs 11,636-27,267 and "Mango 6 pc" / "Soap 4 pc" Rs 1-4 (80 SKUs).
+    The storefront hides such products rather than invent a price; a release built with the fixed
+    simulator has none, so nothing is hidden there."""
+    from quickrank.data.catalog_checks import validate_catalog
+    bad = {i["product_id"] for i in validate_catalog(products) if i["severity"] == "error"}
+    ids = products.product_id.to_numpy() if "product_id" in products else np.arange(len(products))
+    return np.isin(ids, list(bad))
 
 
 # ---- loading the release ------------------------------------------------------------------------------

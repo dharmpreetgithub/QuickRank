@@ -19,6 +19,8 @@ jobs:
           pip install -r /tmp/req.txt pytest==9.1.1 httpx==0.29.0 ruff==0.16.9
       - run: ruff check quickrank tests scripts
       - run: python -m pytest
+      - name: Catalogue prices are consistent (fails on any error-level issue)
+        run: python scripts/validate_catalog.py --world
 
   docker:
     runs-on: ubuntu-latest

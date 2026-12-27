@@ -108,6 +108,12 @@ p99 30.5 ms.
 
 ## 4. Stock, position bias, personalisation (simulated)
 
+These numbers come from release `artifacts-v2`, whose simulated catalogue has a pack-pricing units bug in 80
+of 3,355 SKUs (fixed in code since; see CATALOG_VALIDATION.md). Re-measured on the corrected world with the
+same sessions: the shipped ranker scores 0.8232 (+0.0005), and removing the price features scores 0.8237,
+because simulated shoppers ignore price ([MODEL_COMPARISON_V3.md](MODEL_COMPARISON_V3.md)). That candidate
+is not published yet.
+
 ESCI has no stock, users or clicks, so these effects are tested in the simulator. Held-out days 24-29 give
 5,000 searches. NDCG@10 is measured against ground truth that no model sees.
 

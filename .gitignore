@@ -3,7 +3,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 logs/
-data/
+# raw downloads at the repo root only, not the quickrank/data package
+/data/
 # model binaries and indexes are published as GitHub Release assets, not committed
 artifacts/**/*.db*
 artifacts/**/sim/
