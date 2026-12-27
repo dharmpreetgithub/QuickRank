@@ -20,6 +20,45 @@ first visit afterwards was observed:
   butter (buter → butter), 500 g, in the dark store. Setting "Neeldhara Garlic Butter 500 g" out of stock
   removed it from the results and listed two in-stock substitutes; "Reset this store" restored it.
 
+**The storefront (branch `dev/storefront`; tested locally and in CI, not yet on the live app).** The tabbed
+demo page above is replaced by a quick-commerce storefront: header with store and delivery estimate, one
+search box with instant suggestions, category tiles and shelves, category pages with filters, product
+pages, a cart drawer, store and shopper switching, a demo checkout and a "How QuickRank works" page.
+The live app keeps the tabbed page until this branch is merged into `main`.
+
+| On screen | Source |
+|---|---|
+| Search results, typo and Hinglish handling, pack sizes, ranking, substitutes, "Picked for you" | **real models** from `artifacts-v2` (`SearchEngine`: hybrid retrieval, click-debiased LambdaMART, stock-aware rules) |
+| Grocery products, brands, prices, pack sizes | **simulated** catalogue of 3,355 SKUs (no real prices or MRPs, so no discounts are shown). 80 of them are not listed in the storefront: see "Known simulator bug" below |
+| Stores, stock, "only N left", bestsellers, shoppers' histories | **simulated** (24 dark stores, 4,000 simulated shoppers' logs) |
+| Delivery time and fee, checkout, order number | **simulated**, labelled on screen; no order, payment or delivery happens |
+| "From the Amazon catalogue" results under each search | **real data**: 1,215,854 ESCI products ranked by `LiteCatalogEngine`; view only, because the dataset has no prices or images |
+| Product pictures | neither dataset has images; an original illustration per product type (66 types; `demo/storefront/icons.js`), labelled as an illustration; a type without one gets a neutral labelled placeholder, never another product's picture |
+| Metrics on "How QuickRank works" | read at start-up from the release's evaluation reports, not typed into the page |
+
+How it is built: Streamlit stays the host (it is the only free, no-card host with enough memory; a separate
+React frontend would need the FastAPI service hosted, which is not possible for free). The page is one
+Streamlit custom component (`demo/storefront/storefront.js` and `.css`, mounted in the page, no iframe)
+that renders the UI and sends each action as an event. `demo/shop.py` handles the event with the engines
+and returns the next view; the cart and all totals are computed in Python. Suggestions come instantly from
+the catalogue's real product, brand and type names in the browser; the search itself runs on the server,
+350 ms after typing stops or on Enter. The "Hosted with Streamlit" badge of Community Cloud remains.
+
+Testing: `tests/test_shop.py` (12 tests: stock-aware results, filters, sorting, cart limits and totals,
+store switch with swap, demo order, event validation); `scripts/demo_smoke.py` (release download, app start
+and a scripted visitor session on the real release); `scripts/storefront_e2e.py` (45 checks in headless
+Chrome at 1280 px and 375 px: every control, filters, sorting, cart steppers including rapid clicks,
+store and shopper switching, checkout, recent searches, and no JavaScript errors). CI runs all three.
+After both browser runs the local server used 431 MB RSS.
+
+**Known simulator bug (found testing the live storefront, 27 Dec 2026).** `quickrank/data/simulator.py`
+scales a pack's price by its size divided by the type's first listed size. Three types list sizes in two
+units, so grams were divided by pieces: "Apple 1 kg" came out at Rs 11,636–27,267 (25 SKUs), "Mango 6 pc"
+at Rs 1–2 (26) and "Bathing Soap 4 pc" at Rs 2–4 (29). The storefront hides these 80 SKUs (`mispriced()` in
+`demo/shop.py`) instead of inventing prices; the models and evaluation reports are unchanged. Price is one
+of the ranking features, so the proper fix is a corrected simulator, a re-run of the pipeline and a new
+release, which has not been done.
+
 **What it is.** A Streamlit page (`demo/streamlit_app.py`) that runs QuickRank's two engines in-process and
 lets anyone search them. It is the *public demo only*. **It does not expose the FastAPI API.** The service
 in `quickrank/serving/app.py` (`/v1/search`, `/v1/catalog/search`, auth, inventory events, metrics) is the
@@ -80,9 +119,9 @@ on all 8,956 ESCI test queries with the `artifacts-v2` files, top 20 each:
 - that both engines return the same products, order, fields and scores;
 - that the demo engine imports and runs with PyTorch blocked.
 
-**Memory, measured** (`artifacts/demo/memory.json`). The real Streamlit script was driven by
-`scripts/demo_smoke.py`: ESCI test queries on the catalog, the dark-store rewrite, and the out-of-stock →
-substitutes → reset flow. It ran inside a Linux memory cgroup with a hard limit, counting page cache and
+**Memory, measured** (`artifacts/demo/memory.json`, measured on the tabbed page before the storefront).
+The real Streamlit script was driven by the smoke test of that version: ESCI test queries on the catalog,
+the dark-store rewrite, and the out-of-stock → substitutes → reset flow. It ran inside a Linux memory cgroup with a hard limit, counting page cache and
 with no swap, on 2 CPU cores.
 
 | Run | Limit | Result | Peak anonymous memory | Peak mapped index pages | First start | Catalog page refresh p50 |

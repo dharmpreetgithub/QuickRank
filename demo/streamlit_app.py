@@ -1,15 +1,19 @@
-"""QuickRank public demo for Streamlit Community Cloud.
+"""QuickRank storefront: the public demo on Streamlit Community Cloud.
 
 This page is the *public demo only*. The production interface is the FastAPI service in
 quickrank/serving/app.py (Docker image, CI-tested); it is not exposed by this host.
 
-Both engines run in this process from the published `artifacts-v2` release:
-  * Amazon catalog (real data): LiteCatalogEngine — the same 1,215,854 products, BM25 + FAISS + LightGBM,
-    verified to return identical results to the FastAPI CatalogEngine (scripts/compare_lite.py).
-  * Dark store (simulated): the same SearchEngine the API serves, with this visitor's own stock sandbox.
+The page is one custom component (demo/storefront/*: CSS and JS mounted into the page, no iframe). It renders
+a shopping UI and sends every user action here as an event; demo/shop.py answers with the real engines from
+the published `artifacts-v2` release:
+  * dark store (simulated, shoppable): QuickRank's SearchEngine, per-store stock, substitutes;
+  * Amazon catalogue (real, 1,215,854 products): LiteCatalogEngine, verified to return the same results as
+    the FastAPI CatalogEngine (scripts/compare_lite.py).
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sys
 import time
@@ -24,8 +28,15 @@ RELEASE = "artifacts-v2"
 URL = f"https://github.com/dharmpreetgithub/QuickRank/releases/download/{RELEASE}/quickrank-artifacts.tar.gz"
 SHA256 = "42f05385d26eaacaa39de857811182355c49d482fa92e351abeac7bbe71cb803"
 DATA = Path(os.getenv("QR_DEMO_DATA", Path.home() / ".cache" / "quickrank" / RELEASE))
+UI = Path(__file__).resolve().parent / "storefront"
+# Version of the storefront code, used as a cache key: Streamlit can hot-reload changed files without
+# restarting, and cached objects built from old code must not survive that. Shown on the page as data-build.
+_CODE = ("shop.py", "streamlit_app.py", "storefront/icons.js", "storefront/storefront.js", "storefront/storefront.css")
+BUILD = hashlib.sha256(b"".join((Path(__file__).resolve().parent / f).read_bytes() for f in _CODE)).hexdigest()[:12]
+PAGES_UNCACHED = ("checkout", "order", "insights")   # cheap, and must reflect the cart right now
 
-st.set_page_config(page_title="QuickRank — product search demo", layout="wide")
+st.set_page_config(page_title="QuickRank · groceries in minutes (demo)", page_icon="🛒", layout="wide",
+                   initial_sidebar_state="collapsed")
 
 
 def ensure_artifacts() -> Path:
@@ -53,129 +64,81 @@ def catalog_engine(d: str):
 
 
 @st.cache_resource(show_spinner="Loading the dark-store engine…")
-def darkstore(d: str):
-    from quickrank.artifacts import load_bundle
-    from quickrank.serving.app import _personas
-    from quickrank.storage import db
-    b = load_bundle(d)
-    conn = db.connect(f"{d}/quickrank.db")
-    qty, _ = db.read_inventory(conn, b.n_stores, len(b.products))
-    stores = {int(i): f"{n}, {c}" for i, n, c in conn.execute("SELECT store_id, name, city FROM stores ORDER BY store_id")}
-    conn.close()
-    return b, qty, stores, _personas(b)
+def shop(data_dir: str, build: str):
+    from demo.shop import load_shop
+    return load_shop(Path(data_dir), catalog_engine(str(Path(data_dir) / "catalog")))
 
 
-def product_row(p, pid: int, qty_row) -> dict:
-    r = p.iloc[pid]
-    return {"product": r.title, "brand": r.brand, "category": r.category, "size": r.size_text,
-            "price (₹)": float(r.price), "veg": bool(r.veg), "in stock": bool(qty_row[pid] > 0), "id": int(pid)}
+@st.cache_resource
+def storefront_component(build: str):
+    js = (UI / "icons.js").read_text() + "\n" + (UI / "storefront.js").read_text()
+    return st.components.v2.component("quickrank_storefront", css=(UI / "storefront.css").read_text(), js=js,
+                                      isolate_styles=False)
 
 
-def catalog_tab(eng):
-    st.subheader("Amazon catalog — real data")
-    st.caption(f"{eng.size:,} US products from the Amazon Shopping Queries (ESCI) dataset. BM25 and a two-tower "
-               "encoder over FAISS retrieve 200 candidates each; reciprocal-rank fusion keeps 100; a LightGBM "
-               "LambdaMART ranker trained on human relevance labels orders them.")
-    q = st.text_input("Search the Amazon catalog", "wireless earbuds for running", key="cat_q", max_chars=100)
-    k = st.slider("Results", 5, 30, 10, key="cat_k")
-    if q.strip():
-        r = eng.search(q.strip(), k=k)
-        t = r["timings_ms"]
-        st.write(f"**{r['n_candidates']} candidates**, ranked by `{r['model']}` in {t['total']:.0f} ms "
-                 f"(BM25 {t['bm25']:.0f} · dense {t['dense']:.0f} · fusion {t['fuse']:.1f} · re-rank {t['rerank']:.0f} ms)")
-        st.dataframe([{"#": i + 1, "title": h["title"], "brand": h["brand"], "colour": h["color"],
-                       "score": round(h["score"], 4), "found by": " + ".join(h["retrieved_by"]),
-                       "ASIN": h["product_id"]} for i, h in enumerate(r["results"])],
-                     hide_index=True, width="stretch")
+def view(sh, sess) -> dict:
+    """The current page's data, cached per route, store and shopper for this visitor: cart clicks reuse it
+    (cards read their quantities from cart_qty), so they don't re-run searches."""
+    p = sess.route["page"]
+    if p in PAGES_UNCACHED:
+        return sh.page(sess)
+    key = json.dumps({k: v for k, v in sess.route.items() if k != "remember"}, sort_keys=True)
+    key += f"|{sess.store}|{sess.persona}"
+    cache = st.session_state.setdefault("qr_views", {})
+    if key not in cache:
+        if len(cache) > 12:
+            cache.clear()
+        cache[key] = sh.page(sess)
+    return cache[key]
 
 
-def darkstore_tab(b, base_qty, stores, personas):
-    st.subheader("Dark store — simulated data")
-    st.caption("A seeded quick-commerce world (3,355 SKUs, 24 stores). Query understanding fixes typos and Hinglish, "
-               "retrieval is hybrid, and a click-debiased LambdaMART personalises and demotes out-of-stock items. "
-               "All users, stock and clicks here are simulated.")
-    c1, c2, c3 = st.columns([3, 2, 2])
-    q = c1.text_input("Search the dark store", "doodh 1 litre", key="ds_q", max_chars=100)
-    store = c2.selectbox("Store", list(stores), format_func=lambda i: stores[i], key="ds_store")
-    persona = c3.selectbox("Shopper", list(personas), format_func=lambda p: personas[p]["label"], key="ds_persona")
-    # each visitor gets a private copy of the store's stock; nothing is written back
-    sand = st.session_state.setdefault("stock", {})
-    if store not in sand:
-        sand[store] = base_qty[store].copy()
-    qty = sand[store]
-    if not q.strip():
-        return
-    eng = b.engine
-    stock = qty > 0
-    res = eng.search(q.strip(), personas[persona]["user_id"], stock, 10, "ltr", "demote", None)
-    pq = res.parsed
-    cat = b.retrieval["categories"][pq.category_id] if pq.category_id is not None else None
-    bits = [f"understood as **{pq.rewritten}**"]
-    if pq.corrections:
-        bits.append("corrected " + ", ".join(f"{a} → {c}" for a, c in pq.corrections.items()))
-    if cat:
-        bits.append(f"category {cat}")
-    if pq.size is not None:
-        bits.append(f"size {pq.size.value:g} {pq.size.unit}")
-    st.write(" · ".join(bits) + f" · {res.timings_ms.get('total', 0):.0f} ms")
-    rows = [product_row(b.products, int(p), qty) | {"score": round(float(res.scores[i]), 4)}
-            for i, p in enumerate(res.ids)]
-    st.dataframe(rows, hide_index=True, width="stretch")
-    shown = {int(x) for x in res.ids}
-    for p in [int(x) for x in res.unavailable_exact if int(x) not in shown][:2]:
-        subs = eng.substitutes(p, stock, 2)
-        st.info(f"Out of stock: {b.products.iloc[p].title}. In-stock substitutes: "
-                + "; ".join(b.products.iloc[int(s)].title for s in subs))
-    with st.expander("Try stock-aware ranking: take a product out of stock in this store (only for you)"):
-        pick = st.selectbox("Product", [int(x) for x in res.ids], key="ds_pick",
-                            format_func=lambda i: b.products.iloc[i].title)
-        c1, c2 = st.columns(2)
-        if c1.button("Set out of stock", key="ds_oos"):
-            qty[pick] = 0
-            st.rerun()
-        if c2.button("Reset this store", key="ds_reset"):
-            sand[store] = base_qty[store].copy()
-            st.rerun()
-
-
-def about_tab(d: Path):
-    import json
-    st.subheader("What this demo is")
-    st.markdown(
-        "- **Hosting.** This public demo runs on Streamlit Community Cloud's free tier. It is a Streamlit page, "
-        "not the QuickRank API: the FastAPI service (`/v1/search`, `/v1/catalog/search`, auth, metrics) runs from "
-        "the project's Docker image and is not publicly exposed here.\n"
-        "- **Same models.** Both tabs use the published `artifacts-v2` release. The catalog tab uses a memory-lean "
-        "engine (`quickrank/serving/catalog_lite.py`) that was checked to return the same results as the API's engine.\n"
-        "- **Real vs simulated.** The Amazon catalog and its relevance labels are real; the dark store, its users, "
-        "stock and clicks are simulated.\n"
-        "- **Cold starts.** After 12 hours without visitors the host puts the app to sleep; the next visit wakes it.")
-    rep = d / "catalog" / "serving_report.json"
-    if rep.exists():
-        e = json.loads(rep.read_text())
-        st.write("**Measured on ESCI test queries** (from the release's own report):")
-        st.write(f"- serving ranker NDCG: {e['serving_ranker']['test']['ndcg']['mean']:.4f}")
-        e2e = e["end_to_end"]
-        st.write(f"- end-to-end NDCG@10 over the full catalog: retrieval only "
-                 f"{e2e['retrieval_only_rrf']['ndcg@10']['mean']:.4f} → with re-ranking "
-                 f"{e2e['retrieval_plus_lgbm_rerank']['ndcg@10']['mean']:.4f} ({e2e['n_queries']:,} queries)")
-    st.markdown("Source, evaluation and API docs: [github.com/dharmpreetgithub/QuickRank]"
-                "(https://github.com/dharmpreetgithub/QuickRank)")
+def payload(sh, sess) -> dict:
+    from demo.shop import DELIVERY_MINUTES
+    send_vocab = not st.session_state.get("qr_vocab_sent")
+    st.session_state.qr_vocab_sent = True
+    try:
+        page = view(sh, sess)
+    except (ValueError, KeyError, IndexError) as e:       # e.g. a stale route: fall back to the home page
+        st.session_state.qr_toast = f"Could not open that page ({e})."
+        sess.route = {"page": "home"}
+        page = view(sh, sess)
+    return {
+        "ack": st.session_state.qr_ack,
+        "vocab": sh.vocab() if send_vocab else None,
+        "vocab_categories": sh.vocab()["categories"],
+        "meta": {"build": BUILD, "stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": sh.n_shown,
+                 "personas": {k: {"label": v["label"], "purchases": v["purchases"]} for k, v in sh.personas.items()}},
+        "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent)},
+        "cart": sh.cart_view(sess), "cart_qty": {str(k): v for k, v in sess.cart.items()},
+        "view": page,
+        "toast": st.session_state.pop("qr_toast", None),
+    }
 
 
 def main():
-    st.title("QuickRank")
-    st.write("Stock-aware, personalised product search — real Amazon catalog and a simulated dark store.")
     d = ensure_artifacts()
-    eng = catalog_engine(str(d / "catalog"))
-    b, qty, stores, personas = darkstore(str(d / "quickcommerce"))
-    t1, t2, t3 = st.tabs(["Amazon catalog (real)", "Dark store (simulated)", "About"])
-    with t1:
-        catalog_tab(eng)
-    with t2:
-        darkstore_tab(b, qty, stores, personas)
-    with t3:
-        about_tab(d)
+    sh = shop(str(d), BUILD)
+    from demo.shop import Session
+    sess = st.session_state.setdefault("qr_session", Session())
+    st.session_state.setdefault("qr_ack", 0)
+
+    def on_event():
+        evt = st.session_state["storefront"].get("evt") or {}
+        seq = int(evt.get("seq", 0))
+        if seq <= st.session_state.qr_ack:                # already handled (Streamlit can replay a trigger)
+            return
+        st.session_state.qr_ack = seq
+        try:
+            if evt.get("type") == "need_vocab":
+                st.session_state.qr_vocab_sent = False
+            else:
+                st.session_state.qr_toast = sh.handle(sess, evt)
+        except ValueError as e:
+            st.session_state.qr_toast = str(e)[:1].upper() + str(e)[1:]
+        except (KeyError, TypeError, IndexError):
+            st.session_state.qr_toast = "That action could not be completed."
+
+    storefront_component(BUILD)(key="storefront", data=payload(sh, sess), on_evt_change=on_event)
 
 
 main()
