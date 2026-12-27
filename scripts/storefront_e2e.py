@@ -229,7 +229,9 @@ def main() -> int:
         pg.click(".qr-footer [data-act=insights]"); idle()
         shot("12_insights_full")
         t = pg.inner_text(".qr-page")
-        check("insights: measured metrics", "0.8448" in t and "0.8228" in t and "not publicly deployed" in t)
+        # the page reads metrics from the loaded release's reports; ESCI (0.8448) is the same in every release so far
+        check("insights: measured metrics", "0.8448" in t and re.search(r"\b0\.8[0-9]{3}\b.*NDCG@10 in the simulator", t, re.S)
+              is not None and "not publicly deployed" in t)
 
         # shopping assistant: ask, see a proposal, nothing added until "Yes", trace visible, shared cart
         before = cart_count()
