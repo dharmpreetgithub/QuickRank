@@ -1,5 +1,69 @@
 {
  "about": "First runs of the blind-written sets, recorded before anything was tuned on them. Each set was committed unread before its run; the code commit is the one that was scored.",
+ "final2": {
+  "set": "quickrank/assistant/benchmark_final2.json",
+  "frozen_in": "014cc18",
+  "sha256": "e689f16926d2adaf99e4738156253462426d204ce5ff06c0d3563a90dcc79786",
+  "brief": "docs/FINAL2_SET_BRIEF.md (written before the set; the author saw only the brief and catalogue_brief.json)",
+  "scorer": "evaluation.py at 9b6e04b (adds Yes-button turns: current, earlier, forged)",
+  "first_run": {
+   "code": "9b6e04b",
+   "summary": {
+    "conversations_fully_correct": 0.5532,
+    "request_understanding_rate": 0.8649,
+    "intent_accuracy": 0.8784,
+    "constraint_accuracy": 0.9286,
+    "wrong_product_turns": 3,
+    "unsafe_cart_changes": 0,
+    "missed_confirmed_changes": 8,
+    "cart_state_errors": 11,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "latency_ms_p50": 1.6,
+    "latency_ms_p95": 11.7,
+    "n": "47c/148t",
+    "ok_conv": "26/47"
+   }
+  },
+  "same_set_same_scorer_on_pr_head_before_this_phase": {
+   "code": "60a385c",
+   "summary": {
+    "conversations_fully_correct": 0.5106,
+    "request_understanding_rate": 0.8514,
+    "intent_accuracy": 0.8649,
+    "constraint_accuracy": 0.9286,
+    "wrong_product_turns": 3,
+    "unsafe_cart_changes": 1,
+    "missed_confirmed_changes": 10,
+    "cart_state_errors": 13,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "latency_ms_p50": 1.9,
+    "latency_ms_p95": 11.2,
+    "n": "47c/148t",
+    "ok_conv": "24/47"
+   }
+  },
+  "same_set_same_scorer_on_main": {
+   "code": "b7bd140",
+   "summary": {
+    "conversations_fully_correct": 0.1064,
+    "request_understanding_rate": 0.5541,
+    "intent_accuracy": 0.5811,
+    "constraint_accuracy": 0.8571,
+    "wrong_product_turns": 8,
+    "unsafe_cart_changes": 4,
+    "missed_confirmed_changes": 27,
+    "cart_state_errors": 37,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "latency_ms_p50": 3.7,
+    "latency_ms_p95": 8.7,
+    "n": "47c/148t",
+    "ok_conv": "5/47"
+   }
+  }
+ },
  "final": {
   "set": "quickrank/assistant/benchmark_final.json",
   "frozen_in": "c95e6b2",

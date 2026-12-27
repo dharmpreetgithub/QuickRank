@@ -26,7 +26,7 @@ proposal ([docs/ASSISTANT.md](docs/ASSISTANT.md)).
 | End to end: retrieve + re-rank | NDCG@10 +0.041 over retrieval order (p < 0.001); **7.7 ms p50** in-process over 1.2M products | Amazon ESCI, human labels |
 | Stock-aware, debiased, personalised | NDCG@10 **0.823** vs 0.510 (stock-blind BM25), 0% out-of-stock in top 10 | simulated shoppers |
 | Serving | dark-store search **1.3 ms p50**, ~500 req/s on one worker (2 vCPU) | measured |
-| Shopping assistant | blind-written set, first run: **85% of requests understood**, 19/40 conversations fully correct (from 68% and 13/40 before this round), 0 wrong products, 0 ungrounded replies; cart changes only on a confirmed proposal; ~3 ms p50 per turn, rule planner, no LLM | blind and development sets, simulated store |
+| Shopping assistant | latest blind-written set (47 conversations, safety-weighted), first run: **0 cart changes without a plain yes** (4 on `main`), 86.5% of requests understood, 26/47 conversations fully correct (5/47 on `main`), 0 ungrounded replies; ~3 ms p50 per turn, rule planner, no LLM | blind and development sets, simulated store |
 
 Simulated and real results are kept apart everywhere; details and confidence intervals are in
 [docs/EVALUATION.md](docs/EVALUATION.md). How every component works, from BM25 to the confirmation token:
@@ -146,7 +146,9 @@ demo/              Streamlit public demo: storefront UI (storefront/), shop back
 - The simulated catalogue in release `artifacts-v2` has a pack-pricing units bug (80 of 3,355 SKUs, e.g.
   "Apple 1 kg" at Rs 16,000+). It is fixed in the simulator code with regression tests and a catalogue
   validator ([docs/CATALOG_VALIDATION.md](docs/CATALOG_VALIDATION.md)). It also flags 24 "Chicken Instant Noodles"
-  marked vegetarian; the storefront and assistant correct the flag from the title, and the simulator is fixed. A retrained v3 candidate scores
+  marked vegetarian. A title guard (meat/fish/egg words withdraw the flag, never grant it) hides them from veg
+  shoppers, and the simulator is fixed. It is a consistency check for this simulated catalogue, not a veg
+  classifier: a real catalogue needs the packaged-food veg mark from supplier data ([docs/ASSISTANT.md](docs/ASSISTANT.md#vegetarian-flag)). A retrained v3 candidate scores
   NDCG@10 0.8232 vs 0.8228 on the same sessions (no regression; [docs/MODEL_COMPARISON_V3.md](docs/MODEL_COMPARISON_V3.md));
   it is not published yet, so the release metrics above are still v2's. The price features turn out to
   carry no signal in this simulator (its shoppers ignore price); the ESCI results are unaffected.

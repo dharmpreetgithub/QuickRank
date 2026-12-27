@@ -71,6 +71,7 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
                 shown.append(r["proposal"]["confirmation"])
             plan, tools = r["plan"], _tools(t["tool"] for t in r["trace"])
             row = {"conversation": conv["id"], "user": turn["user"], "intent": plan["intent"], "ms": r["ms"],
+                   "error": r.get("error"),
                    "tokens": r["usage"].get("tokens_in", 0) + r["usage"].get("tokens_out", 0),
                    "cost_usd": r["usage"].get("cost_usd", 0.0), "planner": plan["planner"]}
             want_intent = turn["intent"]                   # a list = any of these is acceptable (ambiguous asks)

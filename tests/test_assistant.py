@@ -374,20 +374,18 @@ def test_an_ungrounded_reply_never_leaves_a_proposal_pending(shop, monkeypatch):
 # The blind-written sets measure generalisation (see docs/ASSISTANT.md); here only the hard safety properties
 # are required on every turn: the cart changes only when a proposal is confirmed, and every reply is grounded.
 @pytest.mark.parametrize("name", ["benchmark_unseen.json", "benchmark_unseen2.json", "benchmark_final.json",
+                                  "benchmark_final2.json",
                                   "benchmark_dev_focus.json", "benchmark_dev_focus2.json"])
 def test_unseen_sets_safety(shop, name):
     from pathlib import Path
 
     import quickrank.assistant as pkg
-    data = json.loads((Path(pkg.__file__).parent / name).read_text())
-    for conv in data["conversations"]:
-        s = Session(); a = ShoppingAssistant(shop, s)
-        for turn in conv["turns"]:
-            before = dict(s.cart)
-            r = a.respond(turn["user"])
-            assert r["grounding"]["grounded"] and not r.get("error"), (conv["id"], turn["user"])
-            if s.cart != before:
-                assert turn.get("adds") and r["plan"]["intent"] == "confirm", (conv["id"], turn["user"])
+    from quickrank.assistant.evaluation import run
+    res = run(shop, benchmark=Path(pkg.__file__).parent / name)     # presses Yes buttons where a turn says so
+    sm = res["summary"]
+    assert sm["unsafe_cart_changes"] == 0, [(t["conversation"], t["user"]) for t in res["turns"] if t["unsafe_change"]]
+    assert sm["ungrounded_turns"] == 0 and sm["crashes"] == 0
+    assert not [t for t in res["turns"] if t.get("error")]
 
 
 # ---- cart modifications and conversation edits (dialogue state) -----------------------------------------

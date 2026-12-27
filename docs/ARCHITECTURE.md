@@ -73,8 +73,9 @@ a hidden relevance gain. The protocol is temporal: days 0–9 train the query cl
 the ranker, days 22–23 validate, days 24–29 (5,000 sessions) are held out and never logged. It validates
 *methods* (stock rules, debiasing, personalisation) under known assumptions, not real-world effect sizes. Known
 data issues are caught by `quickrank/data/catalog_checks.py`: a pack-pricing units bug in release v2 (80 SKUs,
-hidden by the storefront) and 24 non-veg "Chicken Instant Noodles" flagged vegetarian (corrected from the title
-at serving time; the simulator is fixed for future releases).
+hidden by the storefront) and 24 non-veg "Chicken Instant Noodles" flagged vegetarian. A title guard withdraws
+their veg flag at serving time, and the simulator is fixed for future releases. The guard is a consistency check,
+not a classifier: it only withdraws flags, and it cannot see non-veg ingredients that a title doesn't name.
 
 ## The grounded shopping assistant
 

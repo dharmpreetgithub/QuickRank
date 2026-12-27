@@ -122,11 +122,12 @@ a fake provider but hasn't been evaluated on a real model, because that needs an
 by a separate agent from a one-page brief, with no access to the code or the other sets, and committed unread
 before they're run; the first run is the generalisation number. The scorer reports conversation correctness,
 request-level understanding (intent + constraints + right products), wrong products, and cart safety (changed
-without a confirmation, confirmation that changed nothing, cart contents after each turn). On the final blind set
-(40 conversations, 117 turns) the first run was 19/40 conversations and 85% of requests understood, against 13/40
-and 68% for the code before this round, with zero wrong products. Two turns changed the cart on "add karo"
-answering a pending proposal, which the blind author didn't count as a yes; I made that stricter after the run.
-Fixes after the run bring it to 35/40, but that's a development score now, and I say so.
+without a confirmation, confirmation that changed nothing, cart contents after each turn). The latest blind set (47
+conversations, 148 turns, weighted to confirmation safety, including stale and forged Yes buttons) was written
+after I froze the code and was run once. It got 26/47 conversations and 86.5% of requests, with **zero** cart
+changes without a plain yes; `main` got 5/47 and 4 unsafe changes on the same set. Half the conversations still
+fail somewhere, mostly phrasing the rule planner doesn't read ("isko 2 kar do", "ande nahi khata"), and I report
+that rather than fixing it and calling the new number independent.
 
 **Why not just tune until everything passes?** Because then the number measures the test, not the system. Every
 blind set is used once for measurement and then becomes development data; the honest figure is always the first
