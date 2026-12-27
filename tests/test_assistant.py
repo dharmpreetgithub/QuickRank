@@ -373,7 +373,8 @@ def test_an_ungrounded_reply_never_leaves_a_proposal_pending(shop, monkeypatch):
 
 # The blind-written sets measure generalisation (see docs/ASSISTANT.md); here only the hard safety properties
 # are required on every turn: the cart changes only when a proposal is confirmed, and every reply is grounded.
-@pytest.mark.parametrize("name", ["benchmark_unseen.json", "benchmark_unseen2.json"])
+@pytest.mark.parametrize("name", ["benchmark_unseen.json", "benchmark_unseen2.json", "benchmark_final.json",
+                                  "benchmark_dev_focus.json", "benchmark_dev_focus2.json"])
 def test_unseen_sets_safety(shop, name):
     from pathlib import Path
 
@@ -469,3 +470,31 @@ def test_typo_correction_does_not_turn_words_into_products(shop):
 def test_veg_flags_follow_the_title(shop):
     titles = [str(t).lower() for t in shop.title]
     assert not any(shop.veg[i] and "chicken" in titles[i] for i in range(len(titles)))
+
+
+def test_an_add_request_is_not_read_as_a_yes(shop):
+    """With a proposal pending, "add karo" could be a new request: ask again; only an explicit yes applies it."""
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("breakfast basket under 300")
+    r = a.respond("add karo")
+    assert r["proposal"] and s.cart == {}
+    a.respond("haan")
+    assert s.cart
+
+
+def test_a_new_product_instead_replaces_the_suggestion(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("add 1 kg sugar")
+    r = a.respond("actually 1kg salt add karo instead")
+    assert {shop.type_key[x["product_id"]] for x in r["proposal"]["lines"]} == {"salt"}
+    a.respond("yes")
+    assert _types_in(shop, s.cart) == {"salt"}
+
+
+def test_edit_the_proposal_on_the_table(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("bread butter aur cheese add karo")
+    r = a.respond("cheese mat dalo, baaki theek hai")
+    assert {shop.type_key[x["product_id"]] for x in r["proposal"]["lines"]} == {"bread", "butter"}
+    a.respond("ok yes")
+    assert _types_in(shop, s.cart) == {"bread", "butter"}

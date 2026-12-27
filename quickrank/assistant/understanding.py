@@ -31,6 +31,7 @@ _BUDGET = [
     re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:tak|ke andar|ke under|se kam)"),
     re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:ka |ki )?budget"),
     re.compile(r"(\d[\d,]*)\s*(?:rs\.?|rupees?|₹)(?=[\s,.]|$)"),
+    re.compile(r"(\d[\d,]*)\s*(?:rs\.?\s*)?(?:me|mein|main|max|maximum)\b"),
     re.compile(r"(?:₹|rs\.?)\s*(\d[\d,]*)"),
 ]
 _PEOPLE = re.compile(r"(?:family of|for|feeds?)\s+" + _NUMWORD + r"(?:\s+(?:people|persons|members|of us|log|adults))?"
@@ -41,7 +42,7 @@ _QTY = re.compile(r"(?:add|get|buy|want|need|chahiye)\s+" + _NUMWORD + r"\s+(?:p
 _TOPK = re.compile(r"(?:top|best|show me|give me|suggest)\s+" + _NUMWORD + r"\b")
 _ORDREF = re.compile(r"\b(" + "|".join(map(re.escape, _ORD)) + r")\b(?:\s+(?:one|two|three|item|product|option))?")
 _IDXREF = re.compile(r"(?:#|number|no\.?)\s*(\d)\b")
-_PAIRREF = re.compile(r"(?:^|\s)(?:#|no\.? ?)?([1-9])\s*(?:vs\.?|versus|and|&|,|or|with)\s*(?:#|no\.? ?)?([1-9])"
+_PAIRREF = re.compile(r"(?:^|\s)(?:#|no\.? ?)?([1-9])\s*(?:vs\.?|versus|and|aur|&|,|or|with)\s*(?:#|no\.? ?)?([1-9])"
                       r"(?:\s*(?:and|&|,)\s*([1-9]))?(?=\s|$|[?,.!])")
 _FIRSTN = re.compile(r"\b(?:first|top)\s+" + _NUMWORD + r"\b")
 
@@ -69,7 +70,7 @@ _INTENT_RULES = [
     ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my (?:bill|total)|view cart|"
                              r"how much (?:is my (?:cart|bill|total|order)|have i spent)|total so far|"
                              r"free delivery|delivery (?:fee|charges?)|cart (?:me|mein|main) kya|total kitna|kitna hua|"
-                             r"bill kitna|kitne ka hua|how much is delivery|"
+                             r"bill kitna|kitne ka hua|how much is delivery|cart (?:dikhao|dikha|batao|check karo|dekho)|"
                              r"delivery (?:kitna|kitne|cost|charge))\b")),
     ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|everything|"
                                r"first|second|third|last|all|#\d)\b|\badd (?:the |all )|"
@@ -179,6 +180,8 @@ class MessageUnderstanding:
         t = " " + raw.lower().replace("₹", " ₹ ").replace("rs.", "rs ") + " "
         t = re.sub(r"\s+", " ", t)
         t = re.sub(r"\bch(?:ee|ea|e|i)a?p+[ei]?st\b", "cheapest", t)   # "chepest", "cheapst": not cheese
+        t = re.sub(r"(\d)\s*(?:kilo|kgs|kilogram)\b", r"\1 kg", t)
+        t = re.sub(r"\b(kr|kro)\b", lambda m: {"kr": "kar", "kro": "karo"}[m.group(1)], t)    # chat shorthand
         t = re.sub(r"(\d)\s*(kg|gm|gms|g|ml|ltr|litre|liter|l|pcs|pc)\b", r"\1 \2", t)   # "1l" -> "1 l"
         t = re.sub(r"\bparty (?:ke |ki |wale )?snacks?\b|\bsnacks? (?:for|ke liye) (?:a )?party\b",
                    "snacks for a party", t)
@@ -188,7 +191,7 @@ class MessageUnderstanding:
             if rx.search(t):
                 u.intent = name
                 break
-        refword = bool(_ORDREF.search(t) or re.search(r"\b(isko|ise|isse|ye wala|yeh wala|this one|that one|it|"
+        refword = bool(_ORDREF.search(t) or re.search(r"\b(isko|ise|isse|usko|use|wo|woh|ye wala|yeh wala|this one|that one|it|"
                                                        r"(?:\d)(?:st|nd|rd|th) (?:one|wala))\b", t))
         addverb = bool(re.search(r"\b(add|daal|daalo|dalo|daal do|dal do)\b", t))
         if u.intent == "search" and not addverb and not self._type_re.search(t) and re.search(
@@ -250,7 +253,8 @@ class MessageUnderstanding:
             u.sort = "price_desc"
 
         u.unsupported = sorted({a for a in UNSUPPORTED_ATTRIBUTES if re.search(r"\b" + re.escape(a) + r"\b", t)})
-        if re.search(r"\b(these|those|them|it|this one|that one|the above|ye|yeh|inko|isko|ise|isme|ismein|iska|iski|iske|"
+        if re.search(r"\b(these|those|them|it|this one|that one|the above|ye|yeh|inko|isko|ise|isme|ismein|iska|iski|iske|wo|woh|"
+                     r"usko|use|uska|"
                      r"isse)\b", t):
             u.refers_to_previous = True
         if (m := _FIRSTN.search(t)):
@@ -321,6 +325,8 @@ class MessageUnderstanding:
             if u.intent == "cancel":                   # "no, I meant the other one" corrects, it doesn't cancel
                 u.intent = "add_to_cart"
             return
+        if u.intent == "cancel" and (u.budget or _PAIRREF.search(t) or re.search(r"\b\d+\s*(?:kar do|kardo|karo)\b", t)):
+            u.intent = "compare" if _PAIRREF.search(t) else "search"     # "nahi yaar 300 max", "no I meant 1 and 2"
         if u.intent in ("confirm", "cancel") and not u.types:
             return
         # cart edits ------------------------------------------------------------------------------
@@ -340,8 +346,14 @@ class MessageUnderstanding:
         if re.search(r"\b(ek aur|one more|aur ek|another)\b", t) and u.types and u.intent in ("search", "add_to_cart"):
             u.intent, u.cart_op = "update_cart", "inc"
             return
+        if u.types and re.search(r"\b(mat (?:dalo|daalo|dal|daal|lo|chahiye)|nahi chahiye|na dalo|without|except|"
+                                 r"leave out|skip)\b", t) and u.intent not in ("alternatives",):
+            u.edit, u.intent = "drop", "add_to_cart"
+            return
         # swaps: "eggs ki jagah paneer", "replace eggs with paneer", "paneer instead of eggs" ------------
         spans = self._type_spans(t)
+        if len(spans) == 1 and re.search(r"\b(ki jagah|ke badle|instead|replace)\b", t):
+            u.swap, u.edit = [spans[0][2], spans[0][2]], "swap"          # "sugar ki jagah brown sugar"
         if len(spans) >= 2:
             a, b = spans[0], spans[-1]
             between = t[a[1]:b[0]]
@@ -354,6 +366,10 @@ class MessageUnderstanding:
                                        r"sasta (?:wala|koi|option))\b", t):
             u.edit = "cheaper"
         # budget and diet changes with no new product ---------------------------------------------------
+        if re.search(r"\b(dono|donon|teeno|teenon|both|all three|sab ke sab|in sab|ye sab|yeh sab|sabhi)\b", t) \
+                and u.intent in ("add_to_cart", "search") and (addverb or u.intent == "add_to_cart"):
+            u.intent, u.refs = "add_to_cart", [-98]                  # one of each product type just shown
+            u.edit = None if u.edit == "cheaper" else u.edit
         if u.edit is None and not u.types and (u.number or u.budget) and u.intent not in ("add_to_cart", "update_cart") \
                 and not _ORDREF.search(t) and u.qty is None and (u.budget or re.search(
                 r"\b(make it|kar do|kardo|karo|tak|se kam|badha|badhao|ghata|kam kar|budget|limit|max)\b", t)):

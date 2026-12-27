@@ -34,7 +34,8 @@ class Plan(BaseModel):
     unsupported: list[str] = Field(default_factory=list)
     corrections: dict = Field(default_factory=dict)
     cart_op: Literal["remove", "set", "inc", "clear"] | None = None
-    edit: Literal["budget", "veg_on", "veg_off", "cheaper", "other", "bigger", "smaller", "swap", "qty"] | None = None
+    edit: Literal["budget", "veg_on", "veg_off", "cheaper", "other", "bigger", "smaller", "swap", "qty",
+                  "drop", "again"] | None = None
     number: float | None = Field(default=None, ge=0)
     swap: list[str] = Field(default_factory=list, max_length=2)
     veg_pref: Literal["on", "off"] | None = None
