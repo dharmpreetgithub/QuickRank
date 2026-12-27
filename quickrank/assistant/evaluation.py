@@ -67,8 +67,10 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
             row["constraint_misses"] = [f for f, ok in fields_ok.items() if not ok]
             if "tools_subset" in turn:                     # these tools must be called; others may be
                 row["tools_ok"] = set(turn["tools_subset"]) <= tools
-            else:
-                row["tools_ok"] = tools == set(turn.get("tools", []))
+            elif "tools" in turn:
+                row["tools_ok"] = tools == set(turn["tools"])
+            else:                                           # no tool expectation for this turn
+                row["tools_ok"] = True
             row["tools_called"] = sorted(tools)
             row["tool_calls"] = len(r["trace"])
             row["tool_errors"] = sum(not t["ok"] for t in r["trace"])
