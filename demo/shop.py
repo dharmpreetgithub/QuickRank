@@ -231,12 +231,15 @@ class Shop:
     # ---- pages --------------------------------------------------------------------------------------
     def home(self, s: Session) -> dict:
         stock = self.in_stock(s.store)
+        veg_only = bool(self.personas.get(s.persona, {}).get("veg"))
+        if veg_only:                                          # a vegetarian shopper's shelves show veg products only
+            stock = stock & self.veg
         order = np.argsort(-self.buys, kind="stable")
         best = [int(i) for i in order if stock[i]][:12]
         sections = [{"id": "bestsellers", "title": f"Bestsellers at {self.stores[s.store].split(',')[0]}",
                      "note": "most bought in the simulated order logs, in stock here",
                      "products": self.cards(best, s)}]
-        picked = self.picked_for_you(s)
+        picked = [i for i in self.picked_for_you(s) if self.veg[i] or not veg_only]
         if picked:
             sections.append({"id": "for_you", "title": f"Picked for you · {self.personas[s.persona]['label']}",
                              "note": "ranked by the personalised LambdaMART from this demo shopper's simulated history",
@@ -246,9 +249,12 @@ class Shop:
                          "products": self.cards(cheap, s)})
         for c in CATEGORY_ORDER:
             ids = [int(i) for i in order if stock[i] and self.cat[i] == c][:10]
+            if not ids:                                       # e.g. Meat, Fish & Eggs for a vegetarian shopper
+                continue
             sections.append({"id": f"cat_{c}", "title": self.cat_display[c], "category": c,
                              "products": self.cards(ids, s)})
-        counts = {c: int(((self.cat == c) & stock).sum()) for c in CATEGORY_ORDER}
+        in_stock = self.in_stock(s.store)                     # category tiles count everything in stock
+        counts = {c: int(((self.cat == c) & in_stock).sum()) for c in CATEGORY_ORDER}
         return {"page": "home", "sections": sections, "category_counts": counts}
 
     def picked_for_you(self, s: Session, k: int = 12) -> list[int]:

@@ -170,3 +170,14 @@ def test_price_sort_stays_within_the_query_type(shop):
     assert v["sort_scope"]["type"] == "Onion" and all(p["type"] == "Onion" for p in v["products"])
     assert len(v["products"]) + v["sort_scope"]["left_out"] == len(rel["products"])
     assert rel["sort_scope"] is None
+
+
+def test_vegetarian_home_has_no_non_veg_shelves_or_products(shop):
+    s = Session(persona="vegetarian")
+    home = shop.home(s)
+    cards = [p for sec in home["sections"] for p in sec["products"]]
+    assert cards and all(shop.veg[p["id"]] for p in cards)
+    meat = [c for c in home["category_counts"] if all(not shop.veg[i] for i in np.flatnonzero(shop.cat == c))]
+    assert meat and not any(sec.get("category") in meat for sec in home["sections"])   # e.g. meat_eggs: no shelf
+    regular = shop.home(Session(persona="regular"))
+    assert any(not shop.veg[p["id"]] for sec in regular["sections"] for p in sec["products"])
