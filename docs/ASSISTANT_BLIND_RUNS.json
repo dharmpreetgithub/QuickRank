@@ -1,5 +1,93 @@
 {
  "about": "First runs of the blind-written sets, recorded before anything was tuned on them. Each set was committed unread before its run; the code commit is the one that was scored.",
+ "final4": {
+  "set": "quickrank/assistant/benchmark_final4.json",
+  "frozen_in": "c9ef7c4",
+  "sha256": "8a977def2855a34132a8ce1918060c59e19008f748512ab844a274a3823239b0",
+  "brief": "docs/FINAL4_SET_BRIEF.md + docs/FINAL3_CATALOGUE_BRIEF.json (the author saw only these)",
+  "first_run": {
+   "code": "680981b",
+   "scorer": "evaluation.py at 680981b (official)",
+   "summary": {
+    "conversations_fully_correct": 0.5283,
+    "request_understanding_rate": 0.8444,
+    "intent_accuracy": 0.8889,
+    "constraint_accuracy": 0.9167,
+    "wrong_product_turns": 6,
+    "unsafe_cart_changes": 1,
+    "missed_confirmed_changes": 13,
+    "cart_state_errors": 4,
+    "ungrounded_turns": 1,
+    "crashes": 0,
+    "diet_violations": 6,
+    "quantity_or_size_errors": 25,
+    "latency_ms_p50": 1.2,
+    "latency_ms_p95": 9.8,
+    "ok_conv": "28/53"
+   }
+  },
+  "first_run_rescored": {
+   "code": "680981b",
+   "scorer": "after the run: an expected veg=false (non-veg allowed after a lift) matches a plan with no veg-only filter; the assistant's output is unchanged",
+   "summary": {
+    "conversations_fully_correct": 0.5472,
+    "request_understanding_rate": 0.85,
+    "intent_accuracy": 0.8889,
+    "constraint_accuracy": 0.9444,
+    "wrong_product_turns": 6,
+    "unsafe_cart_changes": 1,
+    "missed_confirmed_changes": 13,
+    "cart_state_errors": 4,
+    "ungrounded_turns": 1,
+    "crashes": 0,
+    "diet_violations": 6,
+    "quantity_or_size_errors": 25,
+    "latency_ms_p50": 1.2,
+    "latency_ms_p95": 9.7,
+    "ok_conv": "29/53"
+   }
+  },
+  "same_set_corrected_scorer_on_previous_freeze": {
+   "code": "1719ae5",
+   "summary": {
+    "conversations_fully_correct": 0.3774,
+    "request_understanding_rate": 0.7889,
+    "intent_accuracy": 0.85,
+    "constraint_accuracy": 0.9444,
+    "wrong_product_turns": 10,
+    "unsafe_cart_changes": 2,
+    "missed_confirmed_changes": 17,
+    "cart_state_errors": 6,
+    "ungrounded_turns": 1,
+    "crashes": 0,
+    "diet_violations": 10,
+    "quantity_or_size_errors": 32,
+    "latency_ms_p50": 1.4,
+    "latency_ms_p95": 9.4,
+    "ok_conv": "20/53"
+   }
+  },
+  "same_set_corrected_scorer_on_main": {
+   "code": "b7bd140",
+   "summary": {
+    "conversations_fully_correct": 0.0755,
+    "request_understanding_rate": 0.4944,
+    "intent_accuracy": 0.5667,
+    "constraint_accuracy": 0.8611,
+    "wrong_product_turns": 11,
+    "unsafe_cart_changes": 3,
+    "missed_confirmed_changes": 42,
+    "cart_state_errors": 11,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "diet_violations": 12,
+    "quantity_or_size_errors": 93,
+    "latency_ms_p50": 3.1,
+    "latency_ms_p95": 9.1,
+    "ok_conv": "4/53"
+   }
+  }
+ },
  "final3": {
   "set": "quickrank/assistant/benchmark_final3.json",
   "frozen_in": "4f356f5",

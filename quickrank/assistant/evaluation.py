@@ -37,6 +37,8 @@ def _match(field: str, want, got) -> bool:
         return set(want) <= set(got or [])
     if field in ("budget", "max_price"):
         return got is not None and abs(float(got) - float(want)) < 1e-6
+    if field == "veg" and want is False:
+        return got is not True          # "non-veg allowed": no veg-only filter is the same thing as veg=False
     return got == want
 
 

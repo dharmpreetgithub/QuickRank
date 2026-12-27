@@ -122,12 +122,13 @@ a fake provider but hasn't been evaluated on a real model, because that needs an
 by a separate agent from a one-page brief, with no access to the code or the other sets, and committed unread
 before they're run; the first run is the generalisation number. The scorer reports conversation correctness,
 request-level understanding (intent + constraints + right products), wrong products, and cart safety (changed
-without a confirmation, confirmation that changed nothing, cart contents after each turn). The latest blind set (52
-conversations, 180 turns, weighted to cart safety, quantities and diet) was written after I froze the code and
-run once: 29/52 conversations and 88.9% of requests, against 5/52 for `main`. It found one cart change I count as
-unsafe. A vegetarian shopper asked for egg curry, the "named non-veg product overrides the veg setting" rule let
-eggs into the basket, and their "haan" added them. I report that, keep it in CI as a strict expected failure, and
-haven't tuned on that set. I also found a bug in my own scorer after the run and report both numbers.
+without a confirmation, confirmation that changed nothing, cart contents after each turn). The latest blind set (53
+conversations, 180 turns, weighted to diet conflicts, cart safety and quantities) was written after I froze the
+code and run once: 28/53 conversations fully correct and 84.4% of requests understood, against 4/53 for `main`.
+Once a shopper's veg setting was on, it held against every conflicting request. But three ways of saying "we're
+vegetarian" weren't recognised at all, which caused all six dietary violations and the one unsafe change (an
+egg-curry basket the shopper then said "ok" to). I report that rather than tune on the set, and I report scorer
+fixes separately from the official number.
 
 **Why not just tune until everything passes?** Because then the number measures the test, not the system. Every
 blind set is used once for measurement and then becomes development data; the honest figure is always the first

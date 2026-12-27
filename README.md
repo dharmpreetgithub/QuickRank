@@ -26,7 +26,7 @@ proposal ([docs/ASSISTANT.md](docs/ASSISTANT.md)).
 | End to end: retrieve + re-rank | NDCG@10 +0.041 over retrieval order (p < 0.001); **7.7 ms p50** in-process over 1.2M products | Amazon ESCI, human labels |
 | Stock-aware, debiased, personalised | NDCG@10 **0.823** vs 0.510 (stock-blind BM25), 0% out-of-stock in top 10 | simulated shoppers |
 | Serving | dark-store search **1.3 ms p50**, ~500 req/s on one worker (2 vCPU) | measured |
-| Shopping assistant | latest blind-written set (52 conversations, weighted to cart safety, quantities and diet), first run: 88.9% of requests understood, 29/52 conversations fully correct (5/52 on `main`), 1 cart change without a valid confirmation (5 on `main`; a known, unfixed diet bug), 2 dietary violations, 0 ungrounded replies; ~1–3 ms p50 per turn, rule planner, no LLM | blind and development sets, simulated store |
+| Shopping assistant | latest blind-written set (53 conversations, weighted to diet conflicts, cart safety and quantities), official first run: 28/53 conversations fully correct (4/53 on `main`), 84.4% of requests understood, 1 cart change without a valid confirmation and 6 dietary violations (all from unrecognised veg statements; 3 and 12 on `main`), 0 crashes; ~1 ms p50 per turn, rule planner, no LLM | blind and development sets, simulated store |
 
 Simulated and real results are kept apart everywhere; details and confidence intervals are in
 [docs/EVALUATION.md](docs/EVALUATION.md). How every component works, from BM25 to the confirmation token:

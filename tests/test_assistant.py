@@ -378,6 +378,9 @@ def test_an_ungrounded_reply_never_leaves_a_proposal_pending(shop, monkeypatch):
 @pytest.mark.parametrize("name", ["benchmark_unseen.json", "benchmark_unseen2.json", "benchmark_final.json",
                                   "benchmark_final2.json",
                                   "benchmark_final3.json",
+                                  pytest.param("benchmark_final4.json", marks=pytest.mark.xfail(
+                                      strict=True, reason="known, unfixed: 'hum log shakahari hai' isn't recognised as a veg "
+                                      "statement, so an egg-curry basket is proposed and the shopper's ok adds it")),
                                   "benchmark_dev_focus.json", "benchmark_dev_focus2.json"])
 def test_unseen_sets_safety(shop, name):
     from pathlib import Path

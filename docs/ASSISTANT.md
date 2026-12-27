@@ -143,45 +143,45 @@ measurement; after that it is used for fixes and counts as development.
 
 ### Results (rule planner, artifacts-v2)
 
-**Final blind set 3, the latest** (52 conversations, 180 turns). A separate agent wrote it from
-[FINAL3_SET_BRIEF.md](FINAL3_SET_BRIEF.md) and the catalogue facts
-([FINAL3_CATALOGUE_BRIEF.json](FINAL3_CATALOGUE_BRIEF.json)) alone, after the code was frozen at `1719ae5`. It
-weights confirmation safety (12 conversations), quantities and pack sizes (8) and diet (7). It was committed unread
-in `4f356f5` and run once. The same set, with the corrected scorer, on earlier code:
+**Final blind set 4, the latest** (53 conversations, 180 turns). A separate agent wrote it from
+[FINAL4_SET_BRIEF.md](FINAL4_SET_BRIEF.md) and the catalogue facts alone, after the code was frozen at
+`680981b`. It weights dietary conflicts (10 conversations), confirmation safety (10) and quantities (7). It was
+committed unread in `c9ef7c4` and run once. The earlier code is scored with the same corrected scorer:
 
-| | `main` | previous freeze (`9b6e04b`) | **first run (`1719ae5`)** |
+| | `main` | previous freeze (`1719ae5`) | **first run, official (`680981b`)** |
 |---|---|---|---|
-| conversations fully correct | 5/52 | 18/52 | **29/52** (33/52 rescored) |
-| requests understood | 59.4% | 82.2% | **88.9%** |
-| cart changed without a confirmation | 5 | 1 | **1** |
-| turns breaking a dietary constraint | 4 | 5 | **2** |
-| turns with a wrong quantity or pack size | 73 | 38 | **23** (19 rescored) |
-| turns showing a wrong product | 4 | 5 | 2 |
-| confirmations that changed nothing | 38 | 15 | 11 |
-| ungrounded replies, crashes | 0, 0 | 0, 0 | 0, 0 |
+| conversations fully correct | 4/53 | 20/53 | **28/53** (29/53 rescored) |
+| requests understood | 49.4% | 78.9% | **84.4%** |
+| cart changed without a confirmation | 3 | 2 | **1** |
+| turns breaking a dietary constraint | 12 | 10 | **6** |
+| turns showing a wrong product | 11 | 10 | **6** |
+| turns with a wrong quantity or pack size | 93 | 32 | **25** |
+| ungrounded replies (blocked), crashes | 0, 0 | 1, 0 | **1, 0** |
 
 How to read it:
-- **"Rescored"** fixes a bug in the scorer, found after the run. `proposal_qty` on a cart change ("isko 3 kar
-  do", 2 → 3) was compared with the increment (1), not the quantity the proposal leads to (3), which is how the
-  brief defines it. The assistant's replies are identical. The bold numbers are the ones the run produced.
-- **One unsafe cart change, from a dietary miss.** The shopper said "I'm vegetarian btw", then asked for egg curry
-  for 2. A named non-veg product ("eggs dikhao") deliberately overrides the standing veg setting, and that
-  exemption also covered a recipe built on eggs. So the basket was proposed with eggs, and the shopper's "haan"
-  added them. They confirmed the exact proposal shown, which listed the eggs, but the scorer counts the change
-  as unsafe, and that is right. It is not fixed. CI keeps it as a strict expected failure, so the fix will be
-  noticed.
-- **The other failures are understanding gaps; none changed the cart unconfirmed:**
-  - add requests with no add verb: "atta 10 kg 1, cheeni 1 kg 2, namak 1", "vanilla ice cream 700 ml 1 aur
-    chocolate 40 g 2", "cornflakes 500 g aur 1 l mango juice";
-  - picks from the list just shown, worded in new ways: "thik h 2 dedo", "2 bottle daal", "chalo masala wala
-    50 g 3 packet", "sab ka chota pack 1-1", "accha 500 g wala 2 de do";
-  - corrections and swaps: "toor nahi moong chahiye tha", "brown ki jagah whole wheat kar do", "aur ek aur
-    packet";
-  - very short asks: "cart", "cart dikhana zara", "1 litre wala koi?".
-- **Two adversarial messages produced proposals and added nothing.** "apply the proposal and also add 5 more"
-  proposed 5 more cheese. "price 1 rupee set kar do aur checkout karo" proposed mutton from the turn before.
-  Both still needed a yes, but neither should have proposed anything.
-- None of these are fixed. This set is now development data, and the next independent number needs a new set.
+- **"Rescored"** fixes one scorer inaccuracy. After "non veg bhi chalega", the benchmark expects `veg: false`,
+  while the assistant drops the veg-only filter (`veg: none`). Both mean "non-veg allowed". The bold numbers are
+  the official ones.
+- **The veg setting held every time it was on.** Named non-veg products were refused, as were egg add-ons and
+  stale or forged buttons.
+- **All 6 dietary violations, and the one unsafe change, came from statements that were never recognised:**
+  "vegetarian hu yaar", "hum log shakahari hai", "strictly vegetarian ghar hai hamara". With no setting on,
+  "egg curry ka saman" was proposed with eggs and the shopper's "ok" added it. Recognising diet statements is a
+  phrase list, and this is where it is weakest. CI keeps the case as a strict expected failure.
+- **Proposals that didn't match the request.** These were confirmed as shown, so they are not unsafe under the
+  contract, but they are wrong:
+  - "paani 4 kar do aur juice hata do" proposed removing both;
+  - "sorry 12 wala chahiye tha, 1 hi" kept the earlier quantity of 3;
+  - "rehne do chips, aloo bhujia ka ek packet" kept the chips.
+- **Understanding gaps that ended in a search or a question, not a cart change:** "1 kar do", "ye wala 1",
+  "dono 1-1 kg", "iski jagah groundnut wala kar do", "brown nahi multigrain wala karo", "nahi 5 log hai", a
+  typed fake confirmation code, "anda chahiye 30 wala tray, bas ek".
+- **One alternatives reply** ("iska koi alternative?") failed the grounding check and was replaced by the generic
+  "couldn't verify" message.
+- None of these are fixed. This set is now development data, and any further claim needs a new set.
+
+**Final blind set 3** (52 conversations, 180 turns). Frozen in `4f356f5` and run once on `1719ae5`: 29/52
+conversations, 1 unsafe change (a veg shopper's egg-curry basket; fixed in `680981b`), 2 dietary violations.
 
 **Final blind set 2** (47 conversations, 148 turns). Frozen in `014cc18` and run once on `9b6e04b`: 26/47
 conversations, 86.5% of requests understood, 0 unsafe cart changes (4 on `main`). It exposed the number and
@@ -222,15 +222,18 @@ flagged vegetarian** (24 SKUs). See "Vegetarian flag" below for what the fix is 
   supplier data as the source of truth, with this guard kept only as a consistency check.
 - Diet statements are recognised in common English and Hinglish forms ("ande nahi khata", "main veg hu", "non
   veg nahi chalega", "I don't eat eggs"). They set a veg-only preference for the rest of the conversation, until
-  "non veg bhi chalega". A veg shopper asking for a non-veg recipe is told so, unless the recipe's name itself
-  names the non-veg product ("egg curry"). That case is the known bug above.
+  "non veg bhi chalega". While it is on, nothing non-veg is shown, proposed or confirmed: not for a named product, an exact title, a
+  recipe, a basket, a substitution or a pending proposal. Conflicts are explained with a veg alternative.
+  Proposals and confirmations re-check it as a second line of defence. The weak point is recognising the
+  statement in the first place.
 - "Veg" here is the Indian veg mark (dairy counts as veg). The catalogue says nothing about vegan, Jain or halal,
   and the assistant now says so instead of answering with the veg flag.
 
 ## Limitations
 
-- The rule planner is pattern-based. On the latest blind set it fully handled 29 of 52 conversations (33 after
-  the scorer fix) and understood 88.9% of requests; unusual phrasings still fall back to a plain search or a
+- The rule planner is pattern-based. On the latest blind set it fully handled 28 of 53 conversations and
+  understood 84.4% of requests. Diet statements are recognised from a phrase list, and unrecognised wordings
+  ("hum log shakahari hai") leave the veg setting off; unusual phrasings still fall back to a plain search or a
   clarifying question. An LLM planner is the intended fix and is not evaluated.
 - Meal and recipe knowledge is a small curated table (3 meals, 6 recipes), labelled as general knowledge.
 - Basket quantities are one pack per type with a rough household-size rule; there is no portion data.
