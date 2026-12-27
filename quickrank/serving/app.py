@@ -459,6 +459,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "catalog_size": st.catalog.size if st.catalog else 0,
                 "reports": _reports(st.settings)}
 
+    from quickrank.serving.assistant_api import build_router
+    app.include_router(build_router(require))
+
     @app.get("/healthz", tags=["ops"])
     async def healthz():
         return {"status": "ok"}

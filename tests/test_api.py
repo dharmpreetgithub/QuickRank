@@ -162,3 +162,39 @@ def test_meta_finds_reports_in_sibling_esci_folder(artifacts):
     with client(artifacts) as c:
         reports = c.get("/v1/meta").json()["reports"]
         assert "esci_ranking" in reports
+
+
+def test_assistant_conversation_over_http(artifacts, creds):
+    with client(artifacts) as c:
+        h = tok(c, "shopper", creds["shopper"])
+        hw = tok(c, "wms", creds["wms"])
+        assert c.post("/v1/assistant/conversations", json={"store_id": 4}).status_code == 401
+        assert c.post("/v1/assistant/conversations", json={"store_id": 999}, headers=h).status_code == 404
+        names = {t["name"] for t in c.get("/v1/assistant/tools", headers=h).json()["tools"]}
+        assert {"search_products", "add_to_cart", "compare_products"} <= names
+        conv = c.post("/v1/assistant/conversations", json={"store_id": 4}, headers=h)
+        assert conv.status_code == 201, conv.text
+        cid = conv.json()["conversation_id"]
+        url = f"/v1/assistant/conversations/{cid}/messages"
+        assert c.post(url, json={"text": ""}, headers=h).status_code == 422
+        r = c.post(url, json={"text": "milk under 80"}, headers=h).json()
+        assert r["products"] and all(p["in_stock"] and p["price"] <= 80 for p in r["products"])
+        assert r["trace"][0]["tool"] == "search_products" and r["grounding"]["grounded"]
+        first = r["products"][0]["id"]
+        # stock events reach the assistant on the next message
+        ev = {"events": [{"store_id": 4, "product_id": first, "quantity": 0, "idempotency_key": f"asst-{first}"}]}
+        assert c.post("/v1/inventory/events", json=ev, headers=hw).status_code == 202
+        again = c.post(url, json={"text": "milk under 80"}, headers=h).json()
+        assert first not in [p["id"] for p in again["products"]]
+        r = c.post(url, json={"text": "add the first one"}, headers=h).json()
+        assert r["proposal"] and c.get(f"/v1/assistant/conversations/{cid}/cart", headers=h).json()["count"] == 0
+        r = c.post(url, json={"text": "yes"}, headers=h).json()
+        cart = c.get(f"/v1/assistant/conversations/{cid}/cart", headers=h).json()
+        assert cart["count"] == 1 and cart["total"] >= cart["subtotal"] > 0
+        # another client can't see or use this conversation
+        c2 = tok(c, "wms", creds["wms"])
+        assert c.post(url, json={"text": "hi"}, headers=c2).status_code == 403          # wrong scope
+        other = create_client(db.connect(artifacts / "quickrank.db"), "shopper2", ["search:read"])
+        h2 = tok(c, "shopper2", other)
+        assert c.post(url, json={"text": "hi"}, headers=h2).status_code == 404
+        assert "/v1/assistant/conversations/{cid}/messages" in c.get("/openapi.json").json()["paths"]
