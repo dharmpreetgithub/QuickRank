@@ -36,7 +36,8 @@ below are reproduced exactly from the released models by regenerating v2's simul
 Retrieval is unchanged by construction: Recall@100 of the hybrid candidate set is 0.9682 in both (the
 retrievers do not use price). MRR of the shipped ranker: 0.9882 → 0.9877.
 
-**No regression.** The shipped ranker is marginally better (+0.0005 NDCG@10, at the edge of significance).
+**No regression, and no meaningful change.** +0.0005 NDCG@10 is 0.06% relative, its interval touches zero
+(p = 0.05), and MRR moved the other way. Read it as "the same ranker", not as an improvement.
 
 ## Why the fix barely moves the metric: the price-feature ablation
 
