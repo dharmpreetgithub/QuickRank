@@ -1,0 +1,999 @@
+{
+ "categories": {
+  "dairy": {
+   "milk": {
+    "display": "Milk",
+    "veg": true,
+    "examples": [
+     "Lalpure Toned Milk 500 ml (Rs 29)",
+     "Lalpure Toned Milk 1 l (Rs 54)",
+     "Lalpure Toned Milk 6 l (Rs 273)",
+     "Lalpure Full Cream Milk 500 ml (Rs 32)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 ml",
+     "1 l",
+     "6 l"
+    ]
+   },
+   "curd": {
+    "display": "Curd",
+    "veg": true,
+    "examples": [
+     "Mittivalley Plain Curd 200 g (Rs 30)",
+     "Mittivalley Probiotic Curd 200 g (Rs 30)",
+     "Mittivalley Probiotic Curd 400 g (Rs 56)",
+     "Mittivalley Probiotic Curd 1 kg (Rs 128)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "200 g",
+     "400 g",
+     "1 kg"
+    ]
+   },
+   "paneer": {
+    "display": "Paneer",
+    "veg": true,
+    "examples": [
+     "Lalkart Fresh Paneer 500 g (Rs 302)",
+     "Lalkart Malai Paneer 200 g (Rs 104)",
+     "Lalkart Malai Paneer 500 g (Rs 237)",
+     "Lalkart Low Fat Paneer 200 g (Rs 113)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "200 g",
+     "500 g"
+    ]
+   },
+   "butter": {
+    "display": "Butter",
+    "veg": true,
+    "examples": [
+     "Saafnaturals Unsalted Butter 100 g (Rs 55)",
+     "Saafnaturals Unsalted Butter 500 g (Rs 235)",
+     "Saafnaturals Garlic Butter 100 g (Rs 61)",
+     "Saafnaturals Garlic Butter 500 g (Rs 261)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g",
+     "500 g"
+    ]
+   },
+   "ghee": {
+    "display": "Ghee",
+    "veg": true,
+    "examples": [
+     "Saafkart Cow Ghee 500 ml (Rs 282)",
+     "Saafkart Cow Ghee 1 l (Rs 526)",
+     "Saafkart Buffalo Ghee 500 ml (Rs 208)",
+     "Saafkart Buffalo Ghee 1 l (Rs 389)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 ml",
+     "1 l"
+    ]
+   },
+   "cheese": {
+    "display": "Cheese",
+    "veg": true,
+    "examples": [
+     "Sakhifoods Slices Cheese 200 g (Rs 194)",
+     "Sakhifoods Cubes Cheese 200 g (Rs 214)",
+     "Sakhifoods Cubes Cheese 400 g (Rs 399)",
+     "Sakhifoods Mozzarella Cheese 200 g (Rs 178)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "200 g",
+     "400 g"
+    ]
+   }
+  },
+  "bakery": {
+   "bread": {
+    "display": "Bread",
+    "veg": true,
+    "examples": [
+     "Tejmart Brown Bread 400 g (Rs 42)",
+     "Tejmart Brown Bread 800 g (Rs 78)",
+     "Tejmart Multigrain Bread 800 g (Rs 69)",
+     "Tejmart Whole Wheat Bread 400 g (Rs 49)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "400 g",
+     "800 g"
+    ]
+   },
+   "pav": {
+    "display": "Pav",
+    "veg": true,
+    "examples": [
+     "Mittinaturals Ladi Pav 250 g (Rs 22)",
+     "Mittinaturals Butter Pav 250 g (Rs 26)",
+     "Shrimart Ladi Pav 250 g (Rs 33)",
+     "Shrimart Butter Pav 250 g (Rs 33)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "250 g"
+    ]
+   },
+   "cake": {
+    "display": "Cake",
+    "veg": true,
+    "examples": [
+     "Amrivalley Vanilla Cake 250 g (Rs 137)",
+     "Amrivalley Fruit Cake 250 g (Rs 146)",
+     "Puraganga Chocolate Cake 250 g (Rs 122)",
+     "Puraganga Vanilla Cake 250 g (Rs 102)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "250 g"
+    ]
+   },
+   "rusk": {
+    "display": "Rusk",
+    "veg": true,
+    "examples": [
+     "Sakhipure Elaichi Rusk 200 g (Rs 40)",
+     "Sakhipure Elaichi Rusk 600 g (Rs 107)",
+     "Sakhipure Suji Rusk 200 g (Rs 53)",
+     "Sakhipure Suji Rusk 600 g (Rs 144)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "200 g",
+     "600 g"
+    ]
+   }
+  },
+  "fruits_vegetables": {
+   "onion": {
+    "display": "Onion",
+    "veg": true,
+    "examples": [
+     "Jiviganga Red Onion 500 g (Rs 23)",
+     "Jiviganga Red Onion 1 kg (Rs 43)",
+     "Jiviganga Red Onion 2 kg (Rs 79)",
+     "Jiviganga White Onion 500 g (Rs 18)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg",
+     "2 kg"
+    ]
+   },
+   "tomato": {
+    "display": "Tomato",
+    "veg": true,
+    "examples": [
+     "Neelgram Hybrid Tomato 500 g (Rs 35)",
+     "Neelgram Desi Tomato 500 g (Rs 27)",
+     "Neelgram Desi Tomato 1 kg (Rs 51)",
+     "Neelbhog Hybrid Tomato 500 g (Rs 31)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   },
+   "potato": {
+    "display": "Potato",
+    "veg": true,
+    "examples": [
+     "Neelgram Regular Potato 1 kg (Rs 33)",
+     "Neelgram Regular Potato 2 kg (Rs 61)",
+     "Neelgram Baby Potato 1 kg (Rs 36)",
+     "Neelgram Baby Potato 2 kg (Rs 68)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 kg",
+     "2 kg"
+    ]
+   },
+   "banana": {
+    "display": "Banana",
+    "veg": true,
+    "examples": [
+     "Neelgram Robusta Banana 6 pc (Rs 53)",
+     "Neelgram Robusta Banana 12 pc (Rs 100)",
+     "Neelgram Elaichi Banana 6 pc (Rs 46)",
+     "Neelgram Elaichi Banana 12 pc (Rs 86)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "6 pc",
+     "12 pc"
+    ]
+   },
+   "apple": {
+    "display": "Apple",
+    "veg": true,
+    "examples": [
+     "Gauganga Shimla Apple 4 pc (Rs 115)",
+     "Gauganga Kinnaur Apple 4 pc (Rs 151)",
+     "Gauganga Fuji Apple 4 pc (Rs 115)",
+     "Gaunaturals Shimla Apple 4 pc (Rs 81)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "4 pc"
+    ]
+   },
+   "lemon": {
+    "display": "Lemon",
+    "veg": true,
+    "examples": [
+     "Sonapure Regular Lemon 250 g (Rs 39)",
+     "Sonapure Regular Lemon 500 g (Rs 74)",
+     "Shrifarms Regular Lemon 250 g (Rs 27)",
+     "Shrifarms Regular Lemon 500 g (Rs 51)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "250 g",
+     "500 g"
+    ]
+   },
+   "coriander": {
+    "display": "Coriander",
+    "veg": true,
+    "examples": [
+     "Neelbhog Fresh Coriander 100 g (Rs 15)",
+     "Neelgram Fresh Coriander 100 g (Rs 22)",
+     "Urjadhara Fresh Coriander 100 g (Rs 15)",
+     "Gaunaturals Fresh Coriander 100 g (Rs 11)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g"
+    ]
+   },
+   "ginger": {
+    "display": "Ginger",
+    "veg": true,
+    "examples": [
+     "Saaffarms Fresh Ginger 100 g (Rs 23)",
+     "Saaffarms Fresh Ginger 250 g (Rs 53)",
+     "Neelgram Fresh Ginger 100 g (Rs 24)",
+     "Taragram Fresh Ginger 100 g (Rs 16)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g",
+     "250 g"
+    ]
+   },
+   "garlic": {
+    "display": "Garlic",
+    "veg": true,
+    "examples": [
+     "Gauganga Regular Garlic 100 g (Rs 42)",
+     "Gauganga Regular Garlic 250 g (Rs 96)",
+     "Gauganga Peeled Garlic 100 g (Rs 44)",
+     "Gauganga Peeled Garlic 250 g (Rs 100)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g",
+     "250 g"
+    ]
+   },
+   "green_chilli": {
+    "display": "Green Chilli",
+    "veg": true,
+    "examples": [
+     "Gaunaturals Regular Green Chilli 100 g (Rs 9)",
+     "Neelbhog Regular Green Chilli 100 g (Rs 12)",
+     "Saaffarms Regular Green Chilli 100 g (Rs 10)",
+     "Shribhog Regular Green Chilli 100 g (Rs 15)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g"
+    ]
+   },
+   "mango": {
+    "display": "Mango",
+    "veg": true,
+    "examples": [
+     "Neelgram Alphonso Mango 1 kg (Rs 223)",
+     "Neelgram Kesar Mango 1 kg (Rs 230)",
+     "Urjadhara Alphonso Mango 1 kg (Rs 128)",
+     "Urjadhara Kesar Mango 1 kg (Rs 170)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 kg"
+    ]
+   }
+  },
+  "staples": {
+   "atta": {
+    "display": "Atta",
+    "veg": true,
+    "examples": [
+     "Urjavalley Whole Wheat Atta 1 kg (Rs 66)",
+     "Urjavalley Whole Wheat Atta 5 kg (Rs 279)",
+     "Urjavalley Whole Wheat Atta 10 kg (Rs 521)",
+     "Urjavalley Multigrain Atta 5 kg (Rs 226)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 kg",
+     "5 kg",
+     "10 kg"
+    ]
+   },
+   "rice": {
+    "display": "Rice",
+    "veg": true,
+    "examples": [
+     "Vringanga Basmati Rice 1 kg (Rs 117)",
+     "Vringanga Basmati Rice 5 kg (Rs 496)",
+     "Vringanga Sona Masoori Rice 1 kg (Rs 92)",
+     "Vringanga Brown Rice 1 kg (Rs 122)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 kg",
+     "5 kg"
+    ]
+   },
+   "toor_dal": {
+    "display": "Toor Dal",
+    "veg": true,
+    "examples": [
+     "Sakhileaf Unpolished Toor Dal 500 g (Rs 70)",
+     "Sakhileaf Unpolished Toor Dal 1 kg (Rs 131)",
+     "Sakhileaf Regular Toor Dal 500 g (Rs 91)",
+     "Navamart Unpolished Toor Dal 500 g (Rs 89)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   },
+   "moong_dal": {
+    "display": "Moong Dal",
+    "veg": true,
+    "examples": [
+     "Nimifarms Yellow Moong Dal 500 g (Rs 110)",
+     "Nimifarms Yellow Moong Dal 1 kg (Rs 205)",
+     "Nimifarms Green Moong Dal 500 g (Rs 97)",
+     "Nimifarms Green Moong Dal 1 kg (Rs 182)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   },
+   "sugar": {
+    "display": "Sugar",
+    "veg": true,
+    "examples": [
+     "Sonadhara Refined Sugar 1 kg (Rs 67)",
+     "Sonadhara Brown Sugar 1 kg (Rs 68)",
+     "Sonadhara Brown Sugar 5 kg (Rs 290)",
+     "Mittifarms Brown Sugar 1 kg (Rs 36)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 kg",
+     "5 kg"
+    ]
+   },
+   "salt": {
+    "display": "Salt",
+    "veg": true,
+    "examples": [
+     "Navamart Rock Salt 1 kg (Rs 20)",
+     "Navamart Black Salt 1 kg (Rs 18)",
+     "Mittifarms Iodised Salt 1 kg (Rs 24)",
+     "Mittifarms Rock Salt 1 kg (Rs 22)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 kg"
+    ]
+   },
+   "cooking_oil": {
+    "display": "Cooking Oil",
+    "veg": true,
+    "examples": [
+     "Taradhara Sunflower Cooking Oil 5 l (Rs 805)",
+     "Taradhara Mustard Cooking Oil 1 l (Rs 182)",
+     "Taradhara Groundnut Cooking Oil 1 l (Rs 159)",
+     "Taradhara Groundnut Cooking Oil 5 l (Rs 676)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 l",
+     "5 l"
+    ]
+   },
+   "turmeric": {
+    "display": "Turmeric Powder",
+    "veg": true,
+    "examples": [
+     "Sonadhara Regular Turmeric Powder 100 g (Rs 44)",
+     "Sonadhara Regular Turmeric Powder 200 g (Rs 82)",
+     "Sonadhara Lakadong Turmeric Powder 200 g (Rs 104)",
+     "Kesaleaf Regular Turmeric Powder 100 g (Rs 47)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g",
+     "200 g"
+    ]
+   },
+   "cumin": {
+    "display": "Cumin Seeds",
+    "veg": true,
+    "examples": [
+     "Vringanga Regular Cumin Seeds 100 g (Rs 71)",
+     "Vasuleaf Regular Cumin Seeds 100 g (Rs 79)",
+     "Taradhara Regular Cumin Seeds 100 g (Rs 77)",
+     "Purafoods Regular Cumin Seeds 100 g (Rs 77)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g"
+    ]
+   },
+   "besan": {
+    "display": "Besan",
+    "veg": true,
+    "examples": [
+     "Mittifarms Regular Besan 500 g (Rs 46)",
+     "Mittifarms Regular Besan 1 kg (Rs 85)",
+     "Mittifarms Fine Besan 500 g (Rs 56)",
+     "Mittifarms Fine Besan 1 kg (Rs 105)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   }
+  },
+  "snacks": {
+   "chips": {
+    "display": "Potato Chips",
+    "veg": true,
+    "examples": [
+     "Tejfarms Salted Potato Chips 50 g (Rs 25)",
+     "Tejfarms Salted Potato Chips 100 g (Rs 47)",
+     "Tejfarms Masala Potato Chips 50 g (Rs 21)",
+     "Tejfarms Masala Potato Chips 100 g (Rs 39)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "50 g",
+     "100 g"
+    ]
+   },
+   "namkeen": {
+    "display": "Namkeen",
+    "veg": true,
+    "examples": [
+     "Lalgram Aloo Bhujia Namkeen 200 g (Rs 45)",
+     "Lalgram Moong Dal Namkeen 200 g (Rs 48)",
+     "Lalgram Moong Dal Namkeen 400 g (Rs 89)",
+     "Lalgram Mixture Namkeen 200 g (Rs 49)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "200 g",
+     "400 g"
+    ]
+   },
+   "biscuits": {
+    "display": "Biscuits",
+    "veg": true,
+    "examples": [
+     "Puraleaf Glucose Biscuits 250 g (Rs 65)",
+     "Puraleaf Cream Biscuits 100 g (Rs 26)",
+     "Puraleaf Cream Biscuits 250 g (Rs 60)",
+     "Puraleaf Digestive Biscuits 250 g (Rs 70)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g",
+     "250 g"
+    ]
+   },
+   "popcorn": {
+    "display": "Popcorn",
+    "veg": true,
+    "examples": [
+     "Ruchifarms Butter Popcorn 60 g (Rs 45)",
+     "Ruchifarms Caramel Popcorn 60 g (Rs 49)",
+     "Ruchifarms Salted Popcorn 60 g (Rs 44)",
+     "Nimibhog Butter Popcorn 60 g (Rs 30)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "60 g"
+    ]
+   },
+   "dry_fruits": {
+    "display": "Almonds",
+    "veg": true,
+    "examples": [
+     "Sonabhog California Almonds 250 g (Rs 270)",
+     "Sonabhog California Almonds 500 g (Rs 503)",
+     "Sonabhog Mamra Almonds 250 g (Rs 258)",
+     "Sonabhog Mamra Almonds 500 g (Rs 481)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "250 g",
+     "500 g"
+    ]
+   }
+  },
+  "beverages": {
+   "tea": {
+    "display": "Tea",
+    "veg": true,
+    "examples": [
+     "Gaudhara Leaf Tea 250 g (Rs 164)",
+     "Gaudhara Dust Tea 250 g (Rs 163)",
+     "Gaudhara Green Tea 250 g (Rs 190)",
+     "Gaudhara Green Tea 500 g (Rs 354)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "250 g",
+     "500 g"
+    ]
+   },
+   "coffee": {
+    "display": "Coffee",
+    "veg": true,
+    "examples": [
+     "Roopfoods Instant Coffee 50 g (Rs 187)",
+     "Roopfoods Instant Coffee 100 g (Rs 349)",
+     "Roopfoods Instant Coffee 200 g (Rs 652)",
+     "Roopfoods Filter Coffee 50 g (Rs 218)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "50 g",
+     "100 g",
+     "200 g"
+    ]
+   },
+   "soft_drink": {
+    "display": "Soft Drink",
+    "veg": true,
+    "examples": [
+     "Laldhara Cola Soft Drink 750 ml (Rs 51)",
+     "Laldhara Cola Soft Drink 2 l (Rs 124)",
+     "Laldhara Lemon Soft Drink 750 ml (Rs 45)",
+     "Laldhara Orange Soft Drink 750 ml (Rs 38)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "750 ml",
+     "2 l"
+    ]
+   },
+   "juice": {
+    "display": "Juice",
+    "veg": true,
+    "examples": [
+     "Lalvalley Mango Juice 200 ml (Rs 32)",
+     "Lalvalley Mango Juice 1 l (Rs 137)",
+     "Lalvalley Mixed Fruit Juice 200 ml (Rs 32)",
+     "Lalvalley Mixed Fruit Juice 1 l (Rs 137)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "200 ml",
+     "1 l"
+    ]
+   },
+   "water": {
+    "display": "Packaged Water",
+    "veg": true,
+    "examples": [
+     "Gaudhara Mineral Packaged Water 1 l (Rs 27)",
+     "Gaudhara Mineral Packaged Water 20 l (Rs 404)",
+     "Tejkart Mineral Packaged Water 1 l (Rs 27)",
+     "Tejkart Alkaline Packaged Water 1 l (Rs 25)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 l",
+     "20 l"
+    ]
+   },
+   "energy_drink": {
+    "display": "Energy Drink",
+    "veg": true,
+    "examples": [
+     "Tejnaturals Original Energy Drink 250 ml (Rs 142)",
+     "Tejnaturals Sugar Free Energy Drink 250 ml (Rs 156)",
+     "Puravalley Original Energy Drink 250 ml (Rs 108)",
+     "Puravalley Sugar Free Energy Drink 250 ml (Rs 114)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "250 ml"
+    ]
+   }
+  },
+  "instant_food": {
+   "noodles": {
+    "display": "Instant Noodles",
+    "veg": false,
+    "examples": [
+     "Neelpure Masala Instant Noodles 70 g (Rs 12)",
+     "Neelpure Masala Instant Noodles 280 g (Rs 43)",
+     "Neelpure Chicken Instant Noodles 280 g (Rs 48)",
+     "Neelpure Hakka Instant Noodles 280 g (Rs 53)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "70 g",
+     "280 g"
+    ]
+   },
+   "pasta": {
+    "display": "Pasta",
+    "veg": true,
+    "examples": [
+     "Gaukart Penne Pasta 500 g (Rs 81)",
+     "Gaukart Macaroni Pasta 500 g (Rs 82)",
+     "Lalnaturals Penne Pasta 500 g (Rs 90)",
+     "Lalnaturals Fusilli Pasta 500 g (Rs 82)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g"
+    ]
+   },
+   "oats": {
+    "display": "Oats",
+    "veg": true,
+    "examples": [
+     "Lalnaturals Rolled Oats 1 kg (Rs 238)",
+     "Lalnaturals Masala Oats 1 kg (Rs 208)",
+     "Lalnaturals Steel Cut Oats 500 g (Rs 133)",
+     "Gaugram Rolled Oats 500 g (Rs 106)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   },
+   "cornflakes": {
+    "display": "Corn Flakes",
+    "veg": true,
+    "examples": [
+     "Gaukart Original Corn Flakes 250 g (Rs 126)",
+     "Gaukart Original Corn Flakes 500 g (Rs 234)",
+     "Gaukart Honey Corn Flakes 250 g (Rs 102)",
+     "Gaukart Honey Corn Flakes 500 g (Rs 190)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "250 g",
+     "500 g"
+    ]
+   },
+   "ketchup": {
+    "display": "Tomato Ketchup",
+    "veg": true,
+    "examples": [
+     "Zestfarms Classic Tomato Ketchup 500 g (Rs 136)",
+     "Zestfarms Classic Tomato Ketchup 1 kg (Rs 255)",
+     "Zestfarms No Onion No Garlic Tomato Ketchup 500 g (Rs 122)",
+     "Zestfarms No Onion No Garlic Tomato Ketchup 1 kg (Rs 227)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   }
+  },
+  "meat_eggs": {
+   "eggs": {
+    "display": "Eggs",
+    "veg": false,
+    "examples": [
+     "Desibhog White Eggs 6 pc (Rs 50)",
+     "Desibhog White Eggs 12 pc (Rs 93)",
+     "Desibhog White Eggs 30 pc (Rs 212)",
+     "Desibhog Brown Eggs 30 pc (Rs 212)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "6 pc",
+     "12 pc",
+     "30 pc"
+    ]
+   },
+   "chicken": {
+    "display": "Chicken",
+    "veg": false,
+    "examples": [
+     "Tejpure Curry Cut Chicken 500 g (Rs 256)",
+     "Tejpure Boneless Breast Chicken 500 g (Rs 235)",
+     "Tejpure Boneless Breast Chicken 1 kg (Rs 438)",
+     "Tejpure Drumsticks Chicken 1 kg (Rs 391)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   },
+   "fish": {
+    "display": "Fish",
+    "veg": false,
+    "examples": [
+     "Desibhog Rohu Fish 500 g (Rs 253)",
+     "Desibhog Pomfret Fish 500 g (Rs 203)",
+     "Vasudhara Rohu Fish 500 g (Rs 300)",
+     "Vasudhara Basa Fillet Fish 500 g (Rs 312)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g"
+    ]
+   },
+   "mutton": {
+    "display": "Mutton",
+    "veg": false,
+    "examples": [
+     "Amribhog Curry Cut Mutton 500 g (Rs 445)",
+     "Saafdhara Curry Cut Mutton 500 g (Rs 429)",
+     "Sonafarms Curry Cut Mutton 500 g (Rs 419)",
+     "Sonafarms Keema Mutton 500 g (Rs 373)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g"
+    ]
+   }
+  },
+  "personal_care": {
+   "soap": {
+    "display": "Bathing Soap",
+    "veg": true,
+    "examples": [
+     "Mittigram Neem Bathing Soap 100 g (Rs 39)",
+     "Mittigram Aloe Vera Bathing Soap 100 g (Rs 42)",
+     "Mittigram Lime Bathing Soap 100 g (Rs 41)",
+     "Neelfarms Sandal Bathing Soap 100 g (Rs 29)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g"
+    ]
+   },
+   "shampoo": {
+    "display": "Shampoo",
+    "veg": true,
+    "examples": [
+     "Zestfoods Anti Dandruff Shampoo 180 ml (Rs 224)",
+     "Zestfoods Anti Dandruff Shampoo 340 ml (Rs 398)",
+     "Zestfoods Smooth Shampoo 180 ml (Rs 219)",
+     "Zestfoods Smooth Shampoo 340 ml (Rs 389)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "180 ml",
+     "340 ml"
+    ]
+   },
+   "toothpaste": {
+    "display": "Toothpaste",
+    "veg": true,
+    "examples": [
+     "Mittimart Herbal Toothpaste 100 g (Rs 115)",
+     "Mittimart Sensitive Toothpaste 200 g (Rs 244)",
+     "Mittimart Gel Toothpaste 100 g (Rs 139)",
+     "Sonaganga Herbal Toothpaste 200 g (Rs 266)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 g",
+     "200 g"
+    ]
+   },
+   "hair_oil": {
+    "display": "Hair Oil",
+    "veg": true,
+    "examples": [
+     "Vrinpure Coconut Hair Oil 200 ml (Rs 104)",
+     "Vrinpure Amla Hair Oil 200 ml (Rs 94)",
+     "Vrinpure Amla Hair Oil 500 ml (Rs 214)",
+     "Vrinpure Almond Hair Oil 200 ml (Rs 96)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "200 ml",
+     "500 ml"
+    ]
+   },
+   "sanitary_pads": {
+    "display": "Sanitary Pads",
+    "veg": true,
+    "examples": [
+     "Sakhidhara Regular Sanitary Pads 8 pc (Rs 89)",
+     "Sakhidhara XL Sanitary Pads 8 pc (Rs 85)",
+     "Sakhidhara XL Sanitary Pads 30 pc (Rs 279)",
+     "Sakhidhara Overnight Sanitary Pads 8 pc (Rs 110)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "8 pc",
+     "30 pc"
+    ]
+   }
+  },
+  "household": {
+   "detergent": {
+    "display": "Detergent Powder",
+    "veg": true,
+    "examples": [
+     "Nimikart Front Load Detergent Powder 4 kg (Rs 546)",
+     "Nimikart Top Load Detergent Powder 1 kg (Rs 146)",
+     "Nimikart Top Load Detergent Powder 4 kg (Rs 508)",
+     "Nimikart Matic Detergent Powder 1 kg (Rs 141)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 kg",
+     "4 kg"
+    ]
+   },
+   "dishwash": {
+    "display": "Dishwash Liquid",
+    "veg": true,
+    "examples": [
+     "Desigram Lemon Dishwash Liquid 1 l (Rs 235)",
+     "Desigram Gel Dishwash Liquid 500 ml (Rs 154)",
+     "Amrifoods Lemon Dishwash Liquid 500 ml (Rs 111)",
+     "Amrifoods Lemon Dishwash Liquid 1 l (Rs 206)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 ml",
+     "1 l"
+    ]
+   },
+   "floor_cleaner": {
+    "display": "Floor Cleaner",
+    "veg": true,
+    "examples": [
+     "Desigram Lavender Floor Cleaner 1 l (Rs 281)",
+     "Desigram Pine Floor Cleaner 1 l (Rs 207)",
+     "Desigram Citrus Floor Cleaner 1 l (Rs 286)",
+     "Gauvalley Lavender Floor Cleaner 1 l (Rs 215)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "1 l"
+    ]
+   },
+   "garbage_bags": {
+    "display": "Garbage Bags",
+    "veg": true,
+    "examples": [
+     "Vasuvalley Small Garbage Bags 30 pc (Rs 85)",
+     "Vasuvalley Medium Garbage Bags 30 pc (Rs 106)",
+     "Vasuvalley Large Garbage Bags 30 pc (Rs 97)",
+     "Tarafoods Medium Garbage Bags 30 pc (Rs 126)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "30 pc"
+    ]
+   },
+   "tissues": {
+    "display": "Tissue Paper",
+    "veg": true,
+    "examples": [
+     "Desigram Kitchen Roll Tissue Paper 4 pc (Rs 131)",
+     "Desigram Kitchen Roll Tissue Paper 100 pc (Rs 2372)",
+     "Desigram Toilet Roll Tissue Paper 4 pc (Rs 146)",
+     "Desigram Toilet Roll Tissue Paper 100 pc (Rs 2638)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "4 pc",
+     "100 pc"
+    ]
+   }
+  },
+  "baby_care": {
+   "diapers": {
+    "display": "Diapers",
+    "veg": true,
+    "examples": [
+     "Sonakart Newborn Diapers 20 pc (Rs 245)",
+     "Sonakart Small Diapers 20 pc (Rs 268)",
+     "Sonakart Small Diapers 60 pc (Rs 722)",
+     "Sonakart Medium Diapers 20 pc (Rs 275)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "20 pc",
+     "60 pc"
+    ]
+   },
+   "baby_wipes": {
+    "display": "Baby Wipes",
+    "veg": true,
+    "examples": [
+     "Shrinaturals Aloe Baby Wipes 72 pc (Rs 189)",
+     "Shrinaturals Unscented Baby Wipes 72 pc (Rs 155)",
+     "Ruchidhara Aloe Baby Wipes 72 pc (Rs 116)",
+     "Ruchidhara Unscented Baby Wipes 72 pc (Rs 103)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "72 pc"
+    ]
+   }
+  },
+  "sweets_chocolates": {
+   "chocolate": {
+    "display": "Chocolate",
+    "veg": true,
+    "examples": [
+     "Saafmart Milk Chocolate 150 g (Rs 159)",
+     "Saafmart Dark Chocolate 40 g (Rs 43)",
+     "Saafmart Fruit & Nut Chocolate 150 g (Rs 137)",
+     "Saafmart White Chocolate 40 g (Rs 46)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "40 g",
+     "150 g"
+    ]
+   },
+   "ice_cream": {
+    "display": "Ice Cream",
+    "veg": true,
+    "examples": [
+     "Urjafoods Vanilla Ice Cream 100 ml (Rs 51)",
+     "Urjafoods Vanilla Ice Cream 700 ml (Rs 297)",
+     "Urjafoods Chocolate Ice Cream 100 ml (Rs 59)",
+     "Urjafoods Butterscotch Ice Cream 100 ml (Rs 53)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "100 ml",
+     "700 ml"
+    ]
+   },
+   "indian_sweets": {
+    "display": "Sweets",
+    "veg": true,
+    "examples": [
+     "Harivalley Gulab Jamun Sweets 500 g (Rs 238)",
+     "Harivalley Gulab Jamun Sweets 1 kg (Rs 445)",
+     "Harivalley Rasgulla Sweets 1 kg (Rs 356)",
+     "Harivalley Soan Papdi Sweets 500 g (Rs 244)"
+    ],
+    "pack_sizes_in_stock_at_default_store": [
+     "500 g",
+     "1 kg"
+    ]
+   }
+  }
+ },
+ "stores": [
+  "DS-DEL-00, Delhi NCR",
+  "DS-BEN-01, Bengaluru",
+  "DS-MUM-02, Mumbai",
+  "DS-DEL-03, Delhi NCR",
+  "DS-BEN-04, Bengaluru",
+  "DS-MUM-05, Mumbai",
+  "DS-DEL-06, Delhi NCR",
+  "DS-BEN-07, Bengaluru",
+  "DS-MUM-08, Mumbai",
+  "DS-DEL-09, Delhi NCR",
+  "DS-BEN-10, Bengaluru",
+  "DS-MUM-11, Mumbai",
+  "DS-DEL-12, Delhi NCR",
+  "DS-BEN-13, Bengaluru",
+  "DS-MUM-14, Mumbai",
+  "DS-DEL-15, Delhi NCR",
+  "DS-BEN-16, Bengaluru",
+  "DS-MUM-17, Mumbai",
+  "DS-DEL-18, Delhi NCR",
+  "DS-BEN-19, Bengaluru",
+  "DS-MUM-20, Mumbai",
+  "DS-DEL-21, Delhi NCR",
+  "DS-BEN-22, Bengaluru",
+  "DS-MUM-23, Mumbai"
+ ],
+ "meals_supported": [
+  "breakfast",
+  "snacks for a party",
+  "evening tea"
+ ],
+ "recipes_supported": [
+  "paneer butter masala",
+  "dal tadka",
+  "aloo paratha",
+  "egg curry",
+  "masala chai",
+  "khichdi"
+ ],
+ "default_store": "DS-DEL-00, Delhi NCR",
+ "example_out_of_stock_at_default_store": [
+  "Lalpure Full Cream Milk 1 l",
+  "Sakhifoods Toned Milk 1 l",
+  "Sakhifoods Double Toned Milk 1 l",
+  "Sakhifoods Double Toned Milk 6 l",
+  "Sakhifoods Lactose Free Milk 1 l",
+  "Navakart Toned Milk 1 l",
+  "Navakart Double Toned Milk 500 ml",
+  "Navakart Double Toned Milk 1 l",
+  "Navakart Lactose Free Milk 500 ml",
+  "Saafvalley Double Toned Milk 6 l",
+  "Tejfoods Toned Milk 1 l",
+  "Tejfoods Full Cream Milk 500 ml",
+  "Tejfoods Full Cream Milk 1 l",
+  "Tejfoods Double Toned Milk 6 l",
+  "Tejfoods Cow Milk 1 l"
+ ],
+ "note": "veg is per product type, from the store's own label (dairy counts as veg). A few types have both veg and non-veg variants (instant noodles has a Chicken variant): those are veg=false here."
+}
