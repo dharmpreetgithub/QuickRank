@@ -226,7 +226,8 @@ class Toolbox:
             cart[it["product_id"]] = cart.get(it["product_id"], 0) + it["qty"]
         probe = Session(store=self.s.store, persona=self.s.persona, cart=cart)
         v = self.shop.cart_view(probe)
-        return {k: v[k] for k in ("count", "subtotal", "delivery_fee", "total", "to_free", "unavailable")}
+        return {k: v[k] for k in ("count", "subtotal", "delivery_fee", "total", "to_free", "free_delivery_from",
+                                  "unavailable")}
 
     def _calculate_cart(self, a: CartIn) -> dict:
         extra = [{"product_id": self._check_pid(i.product_id), "qty": i.qty} for i in a.items]

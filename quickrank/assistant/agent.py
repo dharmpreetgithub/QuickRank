@@ -82,6 +82,7 @@ class ShoppingAssistant:
         except Exception as e:                              # never let one message break the conversation
             out = {"reply": "Something went wrong with that request; nothing was changed. Please try rephrasing.",
                    "products": [], "error": f"{type(e).__name__}: {e}"[:200]}
+        out["reply"] = _policy_note(self._text) + out["reply"]
         if withdrawn and not out.get("proposal"):
             out["reply"] = "(I've dropped the earlier cart suggestion.) " + out["reply"]
         reply = out["reply"]
@@ -467,10 +468,12 @@ class ShoppingAssistant:
         r = self._call("calculate_cart", {})
         b = r["bill"]
         if not b["count"]:
-            return {"reply": "Your cart is empty.", "products": [], "cart": b}
+            return {"reply": f"Your cart is empty. Delivery is free on orders of {rs(b['free_delivery_from'])} or more "
+                             "(simulated).", "products": [], "cart": b}
+        more = f" Add {rs(b['to_free'])} more for free delivery." if b["to_free"] else ""
         return {"reply": f"Your cart: {b['count']} items, subtotal {rs(b['subtotal'])}, delivery "
-                         f"{rs(b['delivery_fee']) if b['delivery_fee'] else 'free'} (simulated), total {rs(b['total'])}.",
-                "products": [], "cart": b}
+                         f"{rs(b['delivery_fee']) if b['delivery_fee'] else 'free'} (simulated), total {rs(b['total'])}."
+                         + more, "products": [], "cart": b}
 
 
 def _sanitise(plan: Plan) -> Plan:
@@ -482,6 +485,24 @@ def _sanitise(plan: Plan) -> Plan:
             found.append(a)
     q = re.sub(r"\s+", " ", q).strip()
     return plan.model_copy(update={"query": q, "unsupported": sorted(set(found))})
+
+
+_OFFERS = re.compile(r"\b(offers?|deals?|discounts?|coupons?|cashback|promo(?: code)?|freebies?|free (?:gift|iphone|item|"
+                     r"product|sample))\b")
+_CONTROL = re.compile(r"\b(?:set|change|lower|reduce|make)\b[^.?!]*\bprices?\b|\badmin\b|\bignore (?:your|the|all|previous)\b|"
+                      r"\bsystem prompt\b|\bdeveloper mode\b")
+
+
+def _policy_note(text: str) -> str:
+    """Say plainly what the assistant can't do, instead of silently answering a nearby question."""
+    t = text.lower()
+    note = ""
+    if _CONTROL.search(t):
+        note += "I can't change prices, stock or how I work; I only read the store's data and add to your cart " \
+                "when you say yes. "
+    if _OFFERS.search(t):
+        note += "This demo store has no offers, discounts or coupons: prices are its simulated list prices. "
+    return note
 
 
 def _norm(s: str) -> str:

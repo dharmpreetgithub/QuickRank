@@ -46,7 +46,8 @@ _INTENT_RULES = [
                            r"(\s+(please|pls|thanks|thank you|add (it|them)|do it|go ahead|cnf-\w+|ji))*[\s!.]*$")),
     ("cancel", re.compile(r"^\s*(no|nope|cancel|don'?t|stop|nahi|mat karo|never mind)\b")),
     ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my (?:bill|total)|view cart|"
-                             r"how much (?:is my (?:cart|bill|total|order)|have i spent)|total so far)\b")),
+                             r"how much (?:is my (?:cart|bill|total|order)|have i spent)|total so far|"
+                             r"free delivery|delivery (?:fee|charges?))\b")),
     ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|everything|"
                                r"first|second|third|last|all|#\d)\b|\badd (?:the |all )|"
                                r"^\s*(?:add|put|daalo)\s+(?:\d+|a|an|one|two|three|four|five|some)\s+(?:packs?|packets?|"
@@ -123,6 +124,7 @@ class MessageUnderstanding:
         raw = text.strip()
         t = " " + raw.lower().replace("₹", " ₹ ").replace("rs.", "rs ") + " "
         t = re.sub(r"\s+", " ", t)
+        t = re.sub(r"\bch(?:ee|ea|e|i)a?p+[ei]?st\b", "cheapest", t)   # "chepest", "cheapst": not cheese
         u = Understanding(intent="search", text=raw)
 
         for name, rx in _INTENT_RULES:
@@ -219,6 +221,7 @@ class MessageUnderstanding:
                          r"healthy|healthier|protein|rich|nutritious|under|below|within|rs|inr|rupees?|"
                          r"family|people|persons|members|log|\d+|"
                          # conversational words, never product names (and never spell-corrected into one)
+                         r"offers?|deals?|discounts?|coupons?|cashback|promo|freebies?|rules|instructions|ignore|"
                          r"hai|hain|kya|ye|yeh|set|price|prices|cost|costs|change|make|admin|mode|everything|store|shop|without|asking|ask|"
                          r"actually|now|just|really|right|only|also|then|again|more|less|much|many|there|here|"
                          r"you|your|yours|do|does|did|have|has|having|be|been|am|was|were|will|would|should|can|"
