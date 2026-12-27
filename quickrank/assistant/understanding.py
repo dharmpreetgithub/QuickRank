@@ -1,0 +1,211 @@
+"""Deterministic understanding of a shopping message: intent and constraints.
+
+Reuses QuickRank's QueryUnderstanding for spelling correction, Hinglish aliases and pack sizes, then adds the
+conversational layer: budgets ("under Rs 300", "300 ke andar"), group size ("family of four"), dietary
+constraints, references to earlier results ("these", "the second one"), meals and recipes, and requests for
+attributes the catalogue does not have.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+
+from quickrank.assistant.knowledge import MEALS, RECIPES, UNSUPPORTED_ATTRIBUTES
+from quickrank.data.catalog_spec import CATALOG_SPEC
+from quickrank.text.normalize import normalize
+
+INTENTS = ("search", "basket", "recipe", "compare", "alternatives", "details", "inventory", "recommend",
+           "add_to_cart", "confirm", "cancel", "view_cart", "help")
+
+_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+        "ten": 10, "a couple of": 2, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5}
+_ORD = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3, "fifth": 4,
+        "5th": 4, "last": -1, "pehla": 0, "doosra": 1, "dusra": 1}
+_NUMWORD = r"(\d+|" + "|".join(sorted(map(re.escape, _NUM), key=len, reverse=True)) + r")"
+
+_BUDGET = [
+    re.compile(r"(?:under|below|less than|within|upto|up to|max(?:imum)?|budget(?: of)?|not more than|<)\s*"
+               r"(?:₹|rs\.?|inr|rupees?)?\s*(\d[\d,]*)"),
+    re.compile(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*)\s*(?:tak|ke andar|se kam|budget|max|or less)"),
+    re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:tak|ke andar|ke under|se kam)"),
+    re.compile(r"(?:₹|rs\.?)\s*(\d[\d,]*)"),
+]
+_PEOPLE = re.compile(r"(?:family of|for|feeds?)\s+" + _NUMWORD + r"(?:\s+(?:people|persons|members|of us|log|adults))?"
+                     r"|" + _NUMWORD + r"\s+(?:people|persons|members|log|adults)")
+_QTY = re.compile(r"(?:add|get|buy|want|need|chahiye)\s+" + _NUMWORD + r"\s+(?:packs?|packets?|units?|pieces?|of)\b"
+                  r"|" + _NUMWORD + r"\s*x\b")
+_TOPK = re.compile(r"(?:top|best|show me|give me|suggest)\s+" + _NUMWORD + r"\b")
+_ORDREF = re.compile(r"\b(" + "|".join(map(re.escape, _ORD)) + r")\b(?:\s+(?:one|two|three|item|product|option))?")
+_IDXREF = re.compile(r"(?:#|number|no\.?)\s*(\d)\b")
+_PAIRREF = re.compile(r"(?:^|\s)(?:#|no\.? ?)?([1-9])\s*(?:vs\.?|versus|and|&|,|or|with)\s*(?:#|no\.? ?)?([1-9])"
+                      r"(?:\s*(?:and|&|,)\s*([1-9]))?(?=\s|$|[?,.!])")
+_FIRSTN = re.compile(r"\b(?:first|top)\s+" + _NUMWORD + r"\b")
+
+_INTENT_RULES = [
+    ("confirm", re.compile(r"^\s*(yes|yep|yeah|ok(ay)?|sure|confirm|go ahead|do it|haan|ha|theek hai|add them)\b[\s!.]*$")),
+    ("cancel", re.compile(r"^\s*(no|nope|cancel|don'?t|stop|nahi|mat karo|never mind)\b")),
+    ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my bill|view cart)\b")),
+    ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|"
+                               r"first|second|third|last|all|#\d)\b|\badd (?:the |all )")),
+    ("compare", re.compile(r"\b(compare|comparison|vs\.?|versus|difference between|which is better|which one is "
+                           r"(?:cheaper|better))\b")),
+    ("inventory", re.compile(r"\b(in stock|available|availability|which stores?|other stores?|milega)\b")),
+    ("alternatives", re.compile(r"\b(alternatives?|substitutes?|instead of|replace|replacement|similar to|"
+                                r"something like|other than|swap)\b")),
+    ("recipe", re.compile(r"\b(ingredients? for|recipe|to (?:make|cook)|banane ke liye|for making)\b")),
+    ("details", re.compile(r"\b(tell me (?:more )?about|details|what is the (?:size|price)|how much is|"
+                           r"more about|what are the|what'?s in (?:it|the)|(?:ingredients|calories|nutrition|"
+                           r"protein|size|price) (?:of|in) (?:the|it|this|that|first|second|third|last))\b")),
+    ("recommend", re.compile(r"\b(recommend|suggestions?|what should i buy|for me|picked for|my usual|"
+                             r"bestsellers?|popular|trending)\b")),
+]
+
+
+@dataclass
+class Understanding:
+    intent: str
+    text: str
+    query: str = ""                       # what to search for, after removing constraint phrases
+    corrections: dict = field(default_factory=dict)
+    max_price: float | None = None        # per item, when the budget is about one item
+    budget: float | None = None           # total, for baskets and recipes
+    people: int | None = None
+    veg: bool | None = None
+    qty: int | None = None
+    k: int | None = None
+    sort: str = "relevance"
+    types: list[str] = field(default_factory=list)
+    meal: str | None = None
+    recipe: str | None = None
+    refs: list[int] = field(default_factory=list)          # 0-based positions in the last shown list; -1 = last
+    refers_to_previous: bool = False
+    unsupported: list[str] = field(default_factory=list)   # asked-for attributes that are not in the data
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _n(s: str) -> int:
+    return int(s) if s.isdigit() else _NUM[s]
+
+
+class MessageUnderstanding:
+    def __init__(self, qu):
+        self.qu = qu                                       # quickrank.text.query_understanding.QueryUnderstanding
+        self.type_words: dict[str, str] = {}               # phrase -> type_key
+        for specs in CATALOG_SPEC.values():
+            for tkey, disp, *rest in specs:
+                for ph in {normalize(disp), tkey.replace("_", " "), *(normalize(a) for a in rest[4] + rest[5])}:
+                    self.type_words[ph] = tkey
+                    if not ph.endswith("s"):
+                        self.type_words[ph + "s"] = tkey
+        # variant words that belong to exactly one type ("sunflower" -> cooking oil, "basmati" -> rice)
+        owners: dict[str, set] = {}
+        for specs in CATALOG_SPEC.values():
+            for tkey, _disp, variants, *_ in specs:
+                for v in variants:
+                    owners.setdefault(normalize(v), set()).add(tkey)
+        for v, ts in owners.items():
+            if len(ts) == 1 and v not in self.type_words and len(v) > 3:
+                self.type_words[v] = next(iter(ts))
+        self._type_re = re.compile(r"\b(" + "|".join(sorted(map(re.escape, self.type_words), key=len, reverse=True))
+                                   + r")\b")
+
+    def parse(self, text: str) -> Understanding:
+        raw = text.strip()
+        t = " " + raw.lower().replace("₹", " ₹ ").replace("rs.", "rs ") + " "
+        t = re.sub(r"\s+", " ", t)
+        u = Understanding(intent="search", text=raw)
+
+        for name, rx in _INTENT_RULES:
+            if rx.search(t):
+                u.intent = name
+                break
+        for meal in MEALS:
+            if meal in t:
+                u.meal, u.intent = meal, "basket" if u.intent in ("search", "recommend") else u.intent
+        for rec in RECIPES:
+            if rec in t:
+                u.recipe, u.intent = rec, "recipe"
+        if re.search(r"\b(breakfast|nashta)\b", t) and not u.meal:
+            u.meal, u.intent = "breakfast", "basket" if u.intent in ("search", "recommend") else u.intent
+        if u.intent == "recipe" and not u.recipe:
+            u.intent = "search"                      # "ingredients for X" with an unknown X: just search X
+
+        for rx in _BUDGET:
+            m = rx.search(t)
+            if m:
+                amount = float(m.group(1).replace(",", ""))
+                if amount >= 5:
+                    u.budget = amount
+                    t = t[:m.start()] + " " + t[m.end():]
+                    break
+        m = _PEOPLE.search(t)
+        if m:
+            u.people = _n(next(g for g in m.groups() if g))
+            t = t[:m.start()] + " " + t[m.end():]
+        if (m := _QTY.search(t)):
+            u.qty = _n(next(g for g in m.groups() if g))
+        if (m := _TOPK.search(t)):
+            u.k = min(_n(m.group(1)), 10)
+        if re.search(r"\b(non[- ]?veg|chicken|mutton|fish|egg)\b", t) and not re.search(r"\b(no|without|not)\s+"
+                                                                                        r"(non[- ]?veg|egg)", t):
+            u.veg = None if not re.search(r"\bnon[- ]?veg\b", t) else False
+        if re.search(r"\b(veg|vegetarian|pure veg|shakahari|no egg|without egg|eggless|jain)\b", t) and \
+                not re.search(r"\bnon[- ]?veg", t):
+            u.veg = True
+        if re.search(r"\b(cheap(?:est|er)?|sasta|lowest price|budget|economical|affordable|kam daam)\b", t):
+            u.sort = "price_asc"
+        elif re.search(r"\b(best value|per kg|per litre|unit price|value for money)\b", t):
+            u.sort = "unit_price"
+        elif re.search(r"\b(premium|expensive|costliest)\b", t):
+            u.sort = "price_desc"
+
+        u.unsupported = sorted({a for a in UNSUPPORTED_ATTRIBUTES if re.search(r"\b" + re.escape(a) + r"\b", t)})
+        if re.search(r"\b(these|those|them|it|this one|that one|the above|ye|yeh|inko|isko)\b", t):
+            u.refers_to_previous = True
+        if (m := _FIRSTN.search(t)):
+            u.refs = list(range(min(_n(m.group(1)), 10)))
+            u.refers_to_previous = True
+        else:
+            u.refs = [_ORD[m.group(1)] for m in _ORDREF.finditer(t) if m.group(1) in _ORD]
+            if (m := _PAIRREF.search(t)) and u.intent in ("compare", "add_to_cart", "search"):
+                u.refs += [int(x) - 1 for x in m.groups() if x]
+                if u.intent == "search":
+                    u.intent = "compare"
+            u.refs += [int(m.group(1)) - 1 for m in _IDXREF.finditer(t)]
+            if u.refs:
+                u.refers_to_previous = True
+        if re.search(r"\ball (of )?(them|these|those)\b|\badd all\b", t):
+            u.refs = [-99]                             # every product last shown
+
+        u.types = list(dict.fromkeys(self.type_words[m.group(1)] for m in self._type_re.finditer(t)))
+        if not u.types and u.intent == "search" and re.search(
+                r"^\s*(hi|hello|hey|namaste|help|what can you do|who are you|how does this work)\b", t):
+            u.intent = "help"
+        pq = self.qu.parse(t)
+        u.corrections = dict(pq.corrections)
+        u.query = self._search_text(t, u)
+        if not u.types and u.query:                    # typos: correct only the words left to search for
+            fixed = " ".join(pq.corrections.get(w, w) for w in u.query.split())
+            u.types = list(dict.fromkeys(self.type_words[m.group(1)] for m in self._type_re.finditer(f" {fixed} ")))
+        u.corrections = {k: v for k, v in u.corrections.items() if k in u.query.split()}
+        if u.budget and u.intent not in ("basket", "recipe"):
+            u.max_price = u.budget                     # a budget on a plain search is a price ceiling per item
+        return u
+
+    _FILLER = re.compile(r"\b(i|me|my|we|our|us|please|pls|plz|need|want|wanna|looking for|find|show|get|give|"
+                         r"some|a|an|the|for|of|to|with|and|aur|chahiye|mujhe|hamein|ke|ka|ki|liye|suitable|good|"
+                         r"nice|best|cheap(?:est|er)?|sasta|affordable|budget|preferences?|options?|"
+                         r"can you|could you|recommend|suggest(?:ions)?|alternatives?|substitutes?|instead|similar|"
+                         r"compare|these|those|them|it|add|cart|top|which|is|are|what|any|in stock|available|"
+                         r"healthy|healthier|protein|rich|nutritious|under|below|within|rs|inr|rupees?|"
+                         r"family|people|persons|members|log|\d+)\b")
+
+    def _search_text(self, t: str, u: Understanding) -> str:
+        s = t
+        for a in UNSUPPORTED_ATTRIBUTES:              # not searchable, and must not be echoed back as a claim
+            s = re.sub(r"\b" + re.escape(a) + r"\b", " ", s)
+        s = self._FILLER.sub(" ", s)
+        s = re.sub(r"[^\w\s]", " ", s)
+        return re.sub(r"\s+", " ", s).strip()
