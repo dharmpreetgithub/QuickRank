@@ -231,6 +231,25 @@ def main() -> int:
         t = pg.inner_text(".qr-page")
         check("insights: measured metrics", "0.8448" in t and "0.8228" in t and "not publicly deployed" in t)
 
+        # shopping assistant: ask, see a proposal, nothing added until "Yes", trace visible, shared cart
+        before = cart_count()
+        pg.click(".qr-askbtn"); pg.wait_for_selector(".qr-chat")
+        pg.fill(".qr-chat-input", "breakfast for a family of four under 300"); pg.press(".qr-chat-input", "Enter"); idle()
+        shot("13_assistant")
+        check("assistant: basket proposal shown", pg.locator(".qr-chat-confirm [data-act=ask_yes]").count() == 1
+              and pg.locator(".qr-chat-prod").count() >= 3)
+        check("assistant: nothing added before confirmation", cart_count() == before)
+        prices = [float(t.split("₹")[1].split()[0].replace(",", "")) for t in
+                  pg.locator(".qr-msg.qr-bot").last.locator(".qr-chat-prod .qr-line-sub").all_inner_texts()]
+        check("assistant: basket within budget", 0 < sum(prices) <= 300)
+        pg.click(".qr-chat-confirm [data-act=ask_yes]"); idle()
+        check("assistant: confirmed items in the shop's cart", cart_count() == before + len(prices))
+        pg.locator(".qr-how summary").last.click()
+        check("assistant: trace shows the tool calls", "add_to_cart" in pg.locator(".qr-how").last.inner_text())
+        pg.fill(".qr-chat-input", "which paneer has the most protein"); pg.press(".qr-chat-input", "Enter"); idle()
+        check("assistant: refuses nutrition claims", "no nutrition" in pg.locator(".qr-msg.qr-bot").last.inner_text())
+        pg.click(".qr-chat [data-act=ask_close]")
+
         # logo returns home
         pg.click(".qr-logo"); idle()
         check("logo: home", pg.locator(".qr-cat").count() == 12)

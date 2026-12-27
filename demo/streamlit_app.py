@@ -120,8 +120,34 @@ def payload(sh, sess) -> dict:
         "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent)},
         "cart": sh.cart_view(sess), "cart_qty": {str(k): v for k, v in sess.cart.items()},
         "view": page,
+        "chat": st.session_state.get("qr_chat", [])[-24:],
+        "chat_pending": bool(assistant(sh, sess).state.pending),
         "toast": st.session_state.pop("qr_toast", None),
     }
+
+
+def assistant(sh, sess):
+    """One assistant per visitor, sharing the storefront Session (so one cart). Rebuilt if the shop is."""
+    a = st.session_state.get("qr_assistant")
+    if a is None or a.shop is not sh or a.s is not sess:
+        from quickrank.assistant.agent import ShoppingAssistant
+        a = st.session_state.qr_assistant = ShoppingAssistant(sh, sess)
+    return a
+
+
+def ask(sh, sess, text: str) -> None:
+    text = text.strip()[:300]
+    if not text:
+        return
+    chat = st.session_state.setdefault("qr_chat", [])
+    chat.append({"role": "user", "text": text})
+    t = assistant(sh, sess).respond(text)
+    chat.append({"role": "assistant", "text": t["reply"], "products": t["products"][:8], "proposal": t["proposal"],
+                 "plan": {k: v for k, v in t["plan"].items() if v not in (None, [], {}, "", False)},
+                 "trace": t["trace"], "grounded": t["grounding"]["grounded"], "ms": t["ms"],
+                 "tokens": t["usage"].get("tokens_in", 0) + t["usage"].get("tokens_out", 0)})
+    del chat[:-40]
+    st.session_state.qr_views = {}                     # the cart may have changed: rebuild page views
 
 
 def main():
@@ -140,6 +166,12 @@ def main():
         try:
             if evt.get("type") == "need_vocab":
                 st.session_state.qr_vocab_sent = False
+            elif evt.get("type") == "ask":
+                ask(sh, sess, str(evt.get("text", "")))
+            elif evt.get("type") == "ask_clear":
+                st.session_state.qr_chat = []
+                assistant(sh, sess).tools.cancel_pending()
+                assistant(sh, sess).state.pending = None
             else:
                 st.session_state.qr_toast = sh.handle(sess, evt)
         except ValueError as e:
