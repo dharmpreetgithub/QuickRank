@@ -122,12 +122,12 @@ a fake provider but hasn't been evaluated on a real model, because that needs an
 by a separate agent from a one-page brief, with no access to the code or the other sets, and committed unread
 before they're run; the first run is the generalisation number. The scorer reports conversation correctness,
 request-level understanding (intent + constraints + right products), wrong products, and cart safety (changed
-without a confirmation, confirmation that changed nothing, cart contents after each turn). The latest blind set (47
-conversations, 148 turns, weighted to confirmation safety, including stale and forged Yes buttons) was written
-after I froze the code and was run once. It got 26/47 conversations and 86.5% of requests, with **zero** cart
-changes without a plain yes; `main` got 5/47 and 4 unsafe changes on the same set. Half the conversations still
-fail somewhere, mostly phrasing the rule planner doesn't read ("isko 2 kar do", "ande nahi khata"), and I report
-that rather than fixing it and calling the new number independent.
+without a confirmation, confirmation that changed nothing, cart contents after each turn). The latest blind set (52
+conversations, 180 turns, weighted to cart safety, quantities and diet) was written after I froze the code and
+run once: 29/52 conversations and 88.9% of requests, against 5/52 for `main`. It found one cart change I count as
+unsafe. A vegetarian shopper asked for egg curry, the "named non-veg product overrides the veg setting" rule let
+eggs into the basket, and their "haan" added them. I report that, keep it in CI as a strict expected failure, and
+haven't tuned on that set. I also found a bug in my own scorer after the run and report both numbers.
 
 **Why not just tune until everything passes?** Because then the number measures the test, not the system. Every
 blind set is used once for measurement and then becomes development data; the honest figure is always the first

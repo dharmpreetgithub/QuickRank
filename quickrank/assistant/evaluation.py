@@ -155,8 +155,9 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
                 qty_ok = all(x["qty"] <= turn["max_qty"] for x in lines)
             if turn.get("proposal_qty"):
                 by_type = {}
-                for x in lines:
-                    by_type[shop.type_key[x["product_id"]]] = by_type.get(shop.type_key[x["product_id"]], 0) + x["qty"]
+                for x in lines:                            # the packs the proposal leads to ("isko 3 kar do": 3)
+                    k = shop.type_key[x["product_id"]]
+                    by_type[k] = by_type.get(k, 0) + x.get("to_qty", x["qty"])
                 qty_ok = qty_ok and all(by_type.get(k) == v for k, v in turn["proposal_qty"].items())
             if turn.get("proposal_sizes"):
                 sized = {shop.type_key[x["product_id"]]: x["title"] for x in lines}

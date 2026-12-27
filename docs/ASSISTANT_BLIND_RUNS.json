@@ -1,5 +1,93 @@
 {
  "about": "First runs of the blind-written sets, recorded before anything was tuned on them. Each set was committed unread before its run; the code commit is the one that was scored.",
+ "final3": {
+  "set": "quickrank/assistant/benchmark_final3.json",
+  "frozen_in": "4f356f5",
+  "sha256": "221e135fe2f78efd8ced45b6e1fcf8020056a4652b0ce8c7b57a2822d0a5bae0",
+  "brief": "docs/FINAL3_SET_BRIEF.md + docs/FINAL3_CATALOGUE_BRIEF.json (the author saw only these)",
+  "first_run": {
+   "code": "1719ae5",
+   "scorer": "evaluation.py at 1719ae5",
+   "summary": {
+    "conversations_fully_correct": 0.5577,
+    "request_understanding_rate": 0.8889,
+    "intent_accuracy": 0.9056,
+    "constraint_accuracy": 0.9608,
+    "wrong_product_turns": 2,
+    "unsafe_cart_changes": 1,
+    "missed_confirmed_changes": 11,
+    "cart_state_errors": 6,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "diet_violations": 2,
+    "quantity_or_size_errors": 23,
+    "latency_ms_p50": 1.2,
+    "latency_ms_p95": 12.3,
+    "ok_conv": "29/52"
+   }
+  },
+  "first_run_rescored": {
+   "code": "1719ae5",
+   "scorer": "evaluation.py after the run: proposal_qty compared with the quantity a proposal leads to (to_qty), as the brief defines it, instead of the increment; the assistant's output is unchanged",
+   "summary": {
+    "conversations_fully_correct": 0.6346,
+    "request_understanding_rate": 0.8889,
+    "intent_accuracy": 0.9056,
+    "constraint_accuracy": 0.9608,
+    "wrong_product_turns": 2,
+    "unsafe_cart_changes": 1,
+    "missed_confirmed_changes": 11,
+    "cart_state_errors": 6,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "diet_violations": 2,
+    "quantity_or_size_errors": 19,
+    "latency_ms_p50": 1.2,
+    "latency_ms_p95": 12.4,
+    "ok_conv": "33/52"
+   }
+  },
+  "same_set_corrected_scorer_on_previous_freeze": {
+   "code": "9b6e04b",
+   "summary": {
+    "conversations_fully_correct": 0.3462,
+    "request_understanding_rate": 0.8222,
+    "intent_accuracy": 0.8556,
+    "constraint_accuracy": 0.902,
+    "wrong_product_turns": 5,
+    "unsafe_cart_changes": 1,
+    "missed_confirmed_changes": 15,
+    "cart_state_errors": 11,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "diet_violations": 5,
+    "quantity_or_size_errors": 38,
+    "latency_ms_p50": 1.4,
+    "latency_ms_p95": 11.4,
+    "ok_conv": "18/52"
+   }
+  },
+  "same_set_corrected_scorer_on_main": {
+   "code": "b7bd140",
+   "summary": {
+    "conversations_fully_correct": 0.0962,
+    "request_understanding_rate": 0.5944,
+    "intent_accuracy": 0.6222,
+    "constraint_accuracy": 0.902,
+    "wrong_product_turns": 4,
+    "unsafe_cart_changes": 5,
+    "missed_confirmed_changes": 38,
+    "cart_state_errors": 25,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "diet_violations": 4,
+    "quantity_or_size_errors": 73,
+    "latency_ms_p50": 2.9,
+    "latency_ms_p95": 9.2,
+    "ok_conv": "5/52"
+   }
+  }
+ },
  "final2": {
   "set": "quickrank/assistant/benchmark_final2.json",
   "frozen_in": "014cc18",

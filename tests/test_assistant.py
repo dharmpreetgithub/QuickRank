@@ -375,6 +375,9 @@ def test_an_ungrounded_reply_never_leaves_a_proposal_pending(shop, monkeypatch):
 # are required on every turn: the cart changes only when a proposal is confirmed, and every reply is grounded.
 @pytest.mark.parametrize("name", ["benchmark_unseen.json", "benchmark_unseen2.json", "benchmark_final.json",
                                   "benchmark_final2.json",
+                                  pytest.param("benchmark_final3.json", marks=pytest.mark.xfail(
+                                      strict=True, reason="known, unfixed: a veg shopper's egg-curry basket keeps eggs "
+                                      "and the shopper's yes adds them (first run of blind set 3)")),
                                   "benchmark_dev_focus.json", "benchmark_dev_focus2.json"])
 def test_unseen_sets_safety(shop, name):
     from pathlib import Path

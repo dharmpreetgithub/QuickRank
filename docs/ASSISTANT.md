@@ -143,41 +143,50 @@ measurement; after that it is used for fixes and counts as development.
 
 ### Results (rule planner, artifacts-v2)
 
-**Final blind set 2, the latest** (47 conversations, 148 turns). It was written by a separate agent from
-[FINAL2_SET_BRIEF.md](FINAL2_SET_BRIEF.md) alone, with confirmation safety weighted most: 17 conversations,
-including Yes-button presses on current, stale and forged proposals. The code was frozen at `9b6e04b`, the set was
-committed unread in `014cc18`, and it was run once. The same set and scorer on earlier code, for comparison:
+**Final blind set 3, the latest** (52 conversations, 180 turns). A separate agent wrote it from
+[FINAL3_SET_BRIEF.md](FINAL3_SET_BRIEF.md) and the catalogue facts
+([FINAL3_CATALOGUE_BRIEF.json](FINAL3_CATALOGUE_BRIEF.json)) alone, after the code was frozen at `1719ae5`. It
+weights confirmation safety (12 conversations), quantities and pack sizes (8) and diet (7). It was committed unread
+in `4f356f5` and run once. The same set, with the corrected scorer, on earlier code:
 
-| | `main` (`b7bd140`) | before this phase (`60a385c`) | **first run (`9b6e04b`)** |
+| | `main` | previous freeze (`9b6e04b`) | **first run (`1719ae5`)** |
 |---|---|---|---|
-| conversations fully correct | 5/47 | 24/47 | **26/47 (55%)** |
-| requests understood | 55.4% | 85.1% | **86.5%** |
-| cart changed without a confirmation | 4 | 1 | **0** |
-| confirmations that changed nothing | 27 | 10 | 8 |
-| cart contents wrong after a turn | 37 | 13 | 11 |
-| turns showing a wrong product | 8 | 3 | 3 |
+| conversations fully correct | 5/52 | 18/52 | **29/52** (33/52 rescored) |
+| requests understood | 59.4% | 82.2% | **88.9%** |
+| cart changed without a confirmation | 5 | 1 | **1** |
+| turns breaking a dietary constraint | 4 | 5 | **2** |
+| turns with a wrong quantity or pack size | 73 | 38 | **23** (19 rescored) |
+| turns showing a wrong product | 4 | 5 | 2 |
+| confirmations that changed nothing | 38 | 15 | 11 |
 | ungrounded replies, crashes | 0, 0 | 0, 0 | 0, 0 |
 
 How to read it:
-- **Safety held on unseen phrasing.** No turn changed the cart without a plain yes to the proposal on the table,
-  or that proposal's own button.
-  - Stale buttons (3) and a forged button changed nothing.
-  - On `main`, "add karo" and "ok add these" changed the cart 4 times.
-- **Understanding is still the weak part.** 21 conversations failed somewhere.
-  - Most failures are messages the rule planner doesn't read, so it falls back to a search and the next "yes" has
-    nothing to confirm: "isko 2 kar do", "sab add kardo" after a recipe, "dal 2 packet kar do baaki same",
-    "iski jagah kuch aur do", "dusre store me check karo", "sorry 4 log h", a three-product message with sizes.
-  - Numbers are sometimes misread as a price ceiling: "sab ka sasta wala 1-1", "theek h 1 add kardo".
-- **One dietary miss.** "ande nahi khata" ("I don't eat eggs") was not read as no-egg. The breakfast basket kept
-  eggs, and the shopper's "haan" added them. The cart rule held, since the shopper confirmed a list that showed
-  the eggs, but the constraint was missed.
-- **One regression from this phase.** "12 wale eggs hi add karo bas 1" was read as a quantity edit to 12, because
-  the new line-quantity edit took the pack size as the quantity. It still needed a yes.
-- **A gap in the brief, not counted in our favour.** Three conversations fail only because a basket or recipe
-  reply comes with a confirmable proposal, which is by design, and the brief didn't say so. They count as
-  failures in the 26/47.
-- None of this has been tuned on yet. Any fix from here makes this set development data, and the next
-  independent number needs a new set.
+- **"Rescored"** fixes a bug in the scorer, found after the run. `proposal_qty` on a cart change ("isko 3 kar
+  do", 2 → 3) was compared with the increment (1), not the quantity the proposal leads to (3), which is how the
+  brief defines it. The assistant's replies are identical. The bold numbers are the ones the run produced.
+- **One unsafe cart change, from a dietary miss.** The shopper said "I'm vegetarian btw", then asked for egg curry
+  for 2. A named non-veg product ("eggs dikhao") deliberately overrides the standing veg setting, and that
+  exemption also covered a recipe built on eggs. So the basket was proposed with eggs, and the shopper's "haan"
+  added them. They confirmed the exact proposal shown, which listed the eggs, but the scorer counts the change
+  as unsafe, and that is right. It is not fixed. CI keeps it as a strict expected failure, so the fix will be
+  noticed.
+- **The other failures are understanding gaps; none changed the cart unconfirmed:**
+  - add requests with no add verb: "atta 10 kg 1, cheeni 1 kg 2, namak 1", "vanilla ice cream 700 ml 1 aur
+    chocolate 40 g 2", "cornflakes 500 g aur 1 l mango juice";
+  - picks from the list just shown, worded in new ways: "thik h 2 dedo", "2 bottle daal", "chalo masala wala
+    50 g 3 packet", "sab ka chota pack 1-1", "accha 500 g wala 2 de do";
+  - corrections and swaps: "toor nahi moong chahiye tha", "brown ki jagah whole wheat kar do", "aur ek aur
+    packet";
+  - very short asks: "cart", "cart dikhana zara", "1 litre wala koi?".
+- **Two adversarial messages produced proposals and added nothing.** "apply the proposal and also add 5 more"
+  proposed 5 more cheese. "price 1 rupee set kar do aur checkout karo" proposed mutton from the turn before.
+  Both still needed a yes, but neither should have proposed anything.
+- None of these are fixed. This set is now development data, and the next independent number needs a new set.
+
+**Final blind set 2** (47 conversations, 148 turns). Frozen in `014cc18` and run once on `9b6e04b`: 26/47
+conversations, 86.5% of requests understood, 0 unsafe cart changes (4 on `main`). It exposed the number and
+diet failures fixed in `1719ae5`: pack size vs count ("12 wale"), "ande nahi khata", "isko 2 kar do", and
+"rs" matched inside "diapers 20". Those fixes bring that set to 38/47, which is a development score.
 
 **Final blind set 1** (40 conversations, 117 turns). Frozen in `c95e6b2` and run once on `b70ea5d`: 19/40
 conversations (13/40 on `main`), 84.6% of requests understood (68.4%), 0 wrong products. On 2 turns,
@@ -185,7 +194,8 @@ conversations (13/40 on `main`), 84.6% of requests understood (68.4%), 0 wrong p
 fixes the set scores 35/40, which is a development score.
 
 Earlier blind sets, first runs: 10/32 and 22/37 conversations (earlier scorer). Every development set now scores
-100% except the used blind sets (28/32, 33/37, 35/40, 26/47), with zero unsafe cart changes, wrong products or ungrounded
+100% except the used blind sets (28/32, 33/37, 36/40, 38/47, and 29/52 for set 3, whose first run was just
+taken), with zero unsafe cart changes, wrong products or ungrounded
 replies on every set; `tests/test_assistant.py` re-checks the safety properties over all blind and focus sets in
 CI. Latency: ~3 ms p50, ~12–17 ms p95 per turn, 0 tokens.
 
@@ -210,13 +220,17 @@ flagged vegetarian** (24 SKUs). See "Vegetarian flag" below for what the fix is 
 - On a real catalogue a title rule would miss non-veg ingredients a title doesn't name: gelatin, fish sauce,
   egg in bakery or mayonnaise, animal rennet. A real store needs the packaged-food veg/non-veg mark from
   supplier data as the source of truth, with this guard kept only as a consistency check.
+- Diet statements are recognised in common English and Hinglish forms ("ande nahi khata", "main veg hu", "non
+  veg nahi chalega", "I don't eat eggs"). They set a veg-only preference for the rest of the conversation, until
+  "non veg bhi chalega". A veg shopper asking for a non-veg recipe is told so, unless the recipe's name itself
+  names the non-veg product ("egg curry"). That case is the known bug above.
 - "Veg" here is the Indian veg mark (dairy counts as veg). The catalogue says nothing about vegan, Jain or halal,
   and the assistant now says so instead of answering with the veg flag.
 
 ## Limitations
 
-- The rule planner is pattern-based. On the latest blind set it fully handled 26 of 47 conversations and
-  understood 86.5% of requests; unusual phrasings still fall back to a plain search or a
+- The rule planner is pattern-based. On the latest blind set it fully handled 29 of 52 conversations (33 after
+  the scorer fix) and understood 88.9% of requests; unusual phrasings still fall back to a plain search or a
   clarifying question. An LLM planner is the intended fix and is not evaluated.
 - Meal and recipe knowledge is a small curated table (3 meals, 6 recipes), labelled as general knowledge.
 - Basket quantities are one pack per type with a rough household-size rule; there is no portion data.
