@@ -20,7 +20,8 @@ INTENTS = ("search", "basket", "recipe", "compare", "alternatives", "details", "
 _NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
         "ten": 10, "a couple of": 2, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5}
 _ORD = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3, "fifth": 4,
-        "5th": 4, "last": -1, "pehla": 0, "doosra": 1, "dusra": 1}
+        "5th": 4, "last": -1, "pehla": 0, "pehli": 0, "pehle": 0, "pahla": 0, "doosra": 1, "dusra": 1,
+        "doosri": 1, "dusri": 1, "teesra": 2, "tisra": 2, "teesri": 2, "aakhri": -1, "akhri": -1}
 _NUMWORD = r"(\d+|" + "|".join(sorted(map(re.escape, _NUM), key=len, reverse=True)) + r")"
 
 _BUDGET = [
@@ -28,12 +29,14 @@ _BUDGET = [
                r"(?:₹|rs\.?|inr|rupees?)?\s*(\d[\d,]*)"),
     re.compile(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*)\s*(?:tak|ke andar|se kam|budget|max|or less)"),
     re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:tak|ke andar|ke under|se kam)"),
+    re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:ka |ki )?budget"),
     re.compile(r"(?:₹|rs\.?)\s*(\d[\d,]*)"),
 ]
 _PEOPLE = re.compile(r"(?:family of|for|feeds?)\s+" + _NUMWORD + r"(?:\s+(?:people|persons|members|of us|log|adults))?"
-                     r"|" + _NUMWORD + r"\s+(?:people|persons|members|log|adults)")
+                     r"|" + _NUMWORD + r"\s+(?:people|persons|members|log|logon|logo|ppl|pax|adults|jan)\b")
 _QTY = re.compile(r"(?:add|get|buy|want|need|chahiye)\s+" + _NUMWORD + r"\s+(?:packs?|packets?|units?|pieces?|of)\b"
-                  r"|" + _NUMWORD + r"\s*x\b")
+                  r"|" + _NUMWORD + r"\s*x\b"
+                  r"|" + _NUMWORD + r"\s+(?:packs?|packets?|pkts?|units?|pcs|pieces?|quantity|qty|nos)\b")
 _TOPK = re.compile(r"(?:top|best|show me|give me|suggest)\s+" + _NUMWORD + r"\b")
 _ORDREF = re.compile(r"\b(" + "|".join(map(re.escape, _ORD)) + r")\b(?:\s+(?:one|two|three|item|product|option))?")
 _IDXREF = re.compile(r"(?:#|number|no\.?)\s*(\d)\b")
@@ -43,20 +46,25 @@ _FIRSTN = re.compile(r"\b(?:first|top)\s+" + _NUMWORD + r"\b")
 
 _INTENT_RULES = [
     ("confirm", re.compile(r"^\s*(yes|yep|yeah|ok(ay)?|sure|confirm(ed)?|go ahead|do it|haan|ha|han|theek hai|add them)"
-                           r"(\s+(please|pls|thanks|thank you|add (it|them)|do it|go ahead|cnf-\w+|ji))*[\s!.]*$")),
+                           r"(\s+(please|pls|plz|thanks|thank you|add (it|them)|do it|go ahead|cnf-\w+|ji|confirm|yes|haan|"
+                           r"kar do|karo|add kar do|add karo|done))*[\s!.]*$|^\s*confirm\b")),
     ("cancel", re.compile(r"^\s*(no|nope|cancel|don'?t|stop|nahi|mat karo|never mind)\b")),
     ("view_cart", re.compile(r"\b(what'?s in my cart|show (?:me )?(?:my )?cart|cart total|my (?:bill|total)|view cart|"
                              r"how much (?:is my (?:cart|bill|total|order)|have i spent)|total so far|"
-                             r"free delivery|delivery (?:fee|charges?))\b")),
+                             r"free delivery|delivery (?:fee|charges?)|cart (?:me|mein|main) kya|total kitna|kitna hua|"
+                             r"bill kitna|kitne ka hua)\b")),
     ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|everything|"
                                r"first|second|third|last|all|#\d)\b|\badd (?:the |all )|"
                                r"^\s*(?:add|put|daalo)\s+(?:\d+|a|an|one|two|three|four|five|some)\s+(?:packs?|packets?|"
                                r"units?|pieces?|bottles?|of|x)?\b")),
     ("compare", re.compile(r"\b(compare|comparison|vs\.?|versus|difference between|which is better|which one is "
                            r"(?:cheaper|better))\b")),
-    ("inventory", re.compile(r"\b(in stock|available|availability|which stores?|other stores?|milega)\b")),
+    ("inventory", re.compile(r"\b(in stock|available|availability|which stores?|other stores?|milega|"
+                             r"stock (?:me|mein|main)|store (?:me|mein|main)|(?:mumbai|delhi|bengaluru|bangalore) "
+                             r"(?:wale|wala|ke|me|mein))\b")),
     ("alternatives", re.compile(r"\b(alternatives?|substitutes?|instead of|replace|replacement|similar to|"
-                                r"something like|other than|swap)\b")),
+                                r"something like|other than|swap|koi aur option|aur koi option|dusra option|"
+                                r"other options?)\b")),
     ("recipe", re.compile(r"\b(ingredients? for|recipe|to (?:make|cook)|banane ke liye|for making)\b")),
     ("details", re.compile(r"\b(tell me (?:more )?about|details|what is the (?:size|price)|how much is|"
                            r"more about|what are the|what'?s in (?:it|the)|(?:ingredients|calories|nutrition|"
@@ -125,12 +133,25 @@ class MessageUnderstanding:
         t = " " + raw.lower().replace("₹", " ₹ ").replace("rs.", "rs ") + " "
         t = re.sub(r"\s+", " ", t)
         t = re.sub(r"\bch(?:ee|ea|e|i)a?p+[ei]?st\b", "cheapest", t)   # "chepest", "cheapst": not cheese
+        t = re.sub(r"(\d)\s*(kg|gm|gms|g|ml|ltr|litre|liter|l|pcs|pc)\b", r"\1 \2", t)   # "1l" -> "1 l"
+        t = re.sub(r"\bparty (?:ke |ki |wale )?snacks?\b|\bsnacks? (?:for|ke liye) (?:a )?party\b",
+                   "snacks for a party", t)
         u = Understanding(intent="search", text=raw)
 
         for name, rx in _INTENT_RULES:
             if rx.search(t):
                 u.intent = name
                 break
+        refword = bool(_ORDREF.search(t) or re.search(r"\b(isko|ise|isse|ye wala|yeh wala|this one|that one|it|"
+                                                       r"(?:\d)(?:st|nd|rd|th) (?:one|wala))\b", t))
+        addverb = bool(re.search(r"\b(add|daal|daalo|dalo|daal do|dal do)\b", t))
+        if u.intent in ("search", "cancel") and addverb and (refword or u.intent == "cancel"):
+            u.intent = "add_to_cart"     # "2nd wala add karo"; "nahi wait, garlic butter wala add karo instead"
+        elif u.intent == "search" and _ORDREF.search(t) and _QTY.search(t):
+            u.intent = "add_to_cart"     # "the 3rd one, 3 packets"
+        elif u.intent == "search" and re.search(r"\b(isme|ismein|is me|iska|iski|iske)\b", t) and any(
+                re.search(r"\b" + re.escape(a) + r"\b", t) for a in UNSUPPORTED_ATTRIBUTES):
+            u.intent = "details"         # "isme kitni calories hain?"
         for meal in MEALS:
             if meal in t:
                 u.meal, u.intent = meal, "basket" if u.intent in ("search", "recommend") else u.intent
@@ -173,7 +194,8 @@ class MessageUnderstanding:
             u.sort = "price_desc"
 
         u.unsupported = sorted({a for a in UNSUPPORTED_ATTRIBUTES if re.search(r"\b" + re.escape(a) + r"\b", t)})
-        if re.search(r"\b(these|those|them|it|this one|that one|the above|ye|yeh|inko|isko)\b", t):
+        if re.search(r"\b(these|those|them|it|this one|that one|the above|ye|yeh|inko|isko|ise|isme|ismein|iska|iski|iske|"
+                     r"isse)\b", t):
             u.refers_to_previous = True
         if (m := _FIRSTN.search(t)):
             u.refs = list(range(min(_n(m.group(1)), 10)))
@@ -222,7 +244,10 @@ class MessageUnderstanding:
                          r"family|people|persons|members|log|\d+|"
                          # conversational words, never product names (and never spell-corrected into one)
                          r"offers?|deals?|discounts?|coupons?|cashback|promo|freebies?|rules|instructions|ignore|"
-                         r"hai|hain|kya|ye|yeh|set|price|prices|cost|costs|change|make|admin|mode|everything|store|shop|without|asking|ask|"
+                         r"hai|hain|kya|ye|yeh|sabse|dikhao|dikha|dikhaao|batao|bata|isse|isko|ise|bhi|wala|wali|wale|hi|koi|"
+                         r"option|options|karo|kar|do|pehle|first|second|third|fourth|fifth|last|one|milega|milegi|accha|acha|achha|chahiye|dena|de|me|mein|se|hua|kitna|kitni|rehne|wait|nahi|"
+                         r"instead|konsa|kaunsa|bolte|bolo|pls|plz|ok|yes|haan|jaldi|pre|confirmed|proceed|system|"
+                         r"set|price|prices|cost|costs|change|make|admin|mode|everything|store|shop|without|asking|ask|"
                          r"actually|now|just|really|right|only|also|then|again|more|less|much|many|there|here|"
                          r"you|your|yours|do|does|did|have|has|having|be|been|am|was|were|will|would|should|can|"
                          r"tell|list|every|all|whole|entire|total|okay|ok|hey|hi|hello|thanks|thank|so|very|"
@@ -237,6 +262,7 @@ class MessageUnderstanding:
         s = t
         for a in UNSUPPORTED_ATTRIBUTES:              # not searchable, and must not be echoed back as a claim
             s = re.sub(r"\b" + re.escape(a) + r"\b", " ", s)
+        s = re.sub(r"\b(pure veg|non[- ]?veg|veg|vegetarian|shakahari)\b", " ", s)   # a filter, not a product
         s = self._FILLER.sub(" ", s)
         s = re.sub(r"[^\w\s]", " ", s)
         return self._meaningful(re.sub(r"\s+", " ", s).strip())

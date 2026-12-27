@@ -38,6 +38,8 @@ class ConversationOut(BaseModel):
 
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=300)
+    confirmation: str | None = Field(default=None, max_length=40, pattern=r"^cnf-[0-9a-z]+$",
+                                     description="the proposal a Yes button confirms; any other proposal is untouched")
 
 
 class TraceStep(BaseModel):
@@ -142,7 +144,7 @@ def build_router(require) -> APIRouter:
         def turn():
             with c._lock:
                 c.sync_stock()
-                return a.respond(body.text)
+                return a.respond(body.text, body.confirmation)
         return await run_in_threadpool(turn)
 
     @r.get("/conversations/{cid}/cart")

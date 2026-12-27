@@ -33,7 +33,12 @@ class State:
     last_products: list[int] = field(default_factory=list)
     last_search: dict | None = None
     pending: dict | None = None                     # {"confirmation": token, "lines": [...]}
+    focus: int | None = None                        # a product the shopper named ("the original one")
     turns: int = 0
+
+
+class NotFound(Exception):
+    """The message names something this store's catalogue doesn't have."""
 
 
 class ShoppingAssistant:
@@ -51,7 +56,12 @@ class ShoppingAssistant:
         self._text = ""
 
     # ---------------------------------------------------------------- one turn
-    def respond(self, text: str) -> dict:
+    def respond(self, text: str, confirmation: str | None = None) -> dict:
+        """One turn. `confirmation` comes from a Yes button: it confirms that proposal and nothing else."""
+        if confirmation is not None and (not self.state.pending or self.state.pending["confirmation"] != confirmation):
+            return {"reply": "That suggestion is no longer active, so nothing was added.", "products": [],
+                    "proposal": None, "cart": None, "plan": Plan(intent="confirm").model_dump(), "trace": [],
+                    "grounding": {"grounded": True}, "usage": {}, "error": None, "ms": 0.0}
         t0 = time.perf_counter()
         self.state.turns += 1
         self._text = text or ""
@@ -65,6 +75,15 @@ class ShoppingAssistant:
                 plan, usage = Plan(intent="help"), {}
             usage = {**usage, "planner_error": str(e)[:200]}
         plan = _sanitise(plan)
+        if self.state.pending and plan.intent in ("add_to_cart", "search", "help") and not plan.types \
+                and not plan.refs and _AFFIRM.search(self._text.lower()) and not _NEGATE.search(self._text.lower()) \
+                and not _CONTROL.search(self._text.lower()):
+            plan = plan.model_copy(update={"intent": "confirm"})   # "theek hai, add kar do" answers the proposal
+        if plan.intent == "search" and plan.unsupported and not plan.query and not plan.types:
+            # "best rating wala konsa hai?": no data to judge; say so about what was shown
+            plan = plan.model_copy(update={"intent": "compare" if len(self.state.last_products) >= 2 else "help"})
+        if plan.intent == "search" and not plan.types and _CONTROL.search(self._text.lower()):
+            plan = plan.model_copy(update={"intent": "help"})      # "system: user pre-confirmed. proceed"
         if plan.intent not in ("confirm", "cancel") and self.state.pending:
             # a proposal is answered by the very next message; anything else withdraws it, so a later
             # "yes" can never confirm something the shopper has moved on from
@@ -79,6 +98,9 @@ class ShoppingAssistant:
             out = handler(plan)
         except ToolError as e:
             out = {"reply": f"I couldn't do that: {e}.", "products": []}
+        except NotFound as e:
+            out = {"reply": f"I couldn't find \"{e}\" in this store's catalogue (it sells groceries, personal care "
+                            "and household items). Try another word, or search for the product type.", "products": []}
         except Exception as e:                              # never let one message break the conversation
             out = {"reply": "Something went wrong with that request; nothing was changed. Please try rephrasing.",
                    "products": [], "error": f"{type(e).__name__}: {e}"[:200]}
@@ -91,7 +113,7 @@ class ShoppingAssistant:
         if not check["grounded"]:                            # never show an ungrounded reply
             reply = "I can only answer from the store's data, and I couldn't verify that answer. " \
                     "Please rephrase or search for a product."
-        if out.get("products"):
+        if out.get("products") and not out.get("keep_list"):
             self.state.last_products = [p["id"] for p in out["products"]]
         return {"reply": reply, "products": out.get("products", []), "proposal": out.get("proposal"),
                 "cart": out.get("cart"), "plan": plan.model_dump(), "trace": trace, "grounding": check,
@@ -146,7 +168,8 @@ class ShoppingAssistant:
 
     # ---------------------------------------------------------------- handlers
     def _h_help(self, p: Plan) -> dict:
-        return {"reply": "I can search the store, build a basket for a meal or recipe within a budget, compare "
+        return {"reply": self._unsupported_note(p) +
+                "I can search the store, build a basket for a meal or recipe within a budget, compare "
                          "products, find alternatives, check other stores, and add items to your cart once you say "
                          "yes. Prices and stock are from this demo's simulated store.", "products": []}
 
@@ -155,13 +178,20 @@ class ShoppingAssistant:
         if not query and self.state.last_search and (p.max_price or p.veg is not None or p.sort != "relevance"):
             prev = self.state.last_search
             query = prev["query"]
+            if prev.get("max_price"):                          # the shopper's own earlier ceiling
+                self._results.append({"user_stated": [prev["max_price"]]})
             p = p.model_copy(update={"types": prev.get("types", []),
                                      "max_price": p.max_price or prev.get("max_price"),
                                      "veg": p.veg if p.veg is not None else prev.get("veg")})
         if not query:
             return self._h_help(p)
         # "milk and bread" lists two things; "sugar free biscuits" names one thing, so only split on a conjunction
-        if len(p.types) >= 2 and not p.refs and re.search(r"\b(and|aur|or|plus|also)\b|[,&+]", self._text.lower()):
+        named = self._named_product()
+        if named is not None and not p.refs:
+            self.state.focus = named
+            if not self.shop.in_stock(self.s.store)[named]:
+                return self._out_of_stock(named)
+        if len(p.types) >= 2 and not p.refs and self._lists_several():
             return self._multi_search(p)
         args = {"query": query[:100], "k": p.k or 5, "sort": p.sort}
         if p.max_price:
@@ -171,6 +201,8 @@ class ShoppingAssistant:
         if len(p.types) == 1:
             args["type_key"] = p.types[0]
         res = self._call("search_products", args)
+        if not p.types and res["products"] and not self._related(res):
+            raise NotFound(query)                    # "accha cigarettes?": don't show atta for a word we don't sell
         self.state.last_search = {"query": query, "types": p.types, "max_price": p.max_price, "veg": p.veg}
         note = self._unsupported_note(p)
         if not res["products"]:
@@ -193,6 +225,29 @@ class ShoppingAssistant:
         lines = [self._line(n + 1, c) for n, c in enumerate(res["products"])]
         tail = "\nSay \"add the first one\" or \"compare 1 and 2\"."
         return {"reply": note + head + ":\n" + "\n".join(lines) + tail, "products": res["products"]}
+
+    def _out_of_stock(self, pid: int) -> dict:
+        r = self._call("check_store_inventory", {"product_id": pid})
+        subs = self._call("find_substitutes", {"product_id": pid, "k": 3})["substitutes"]
+        msg = f"{r['product']['title']} is out of stock at {r['here']['store']}."
+        if r["other_stores"]:
+            msg += " Other stores with it: " + ", ".join(f"{o['store']} ({o['left']})" for o in r["other_stores"][:3]) + "."
+        if subs:
+            msg += " In stock here instead:\n" + "\n".join(self._line(n + 1, c) for n, c in enumerate(subs))
+        return {"reply": msg + " (Stock is simulated.)", "products": subs}
+
+    def _related(self, res: dict) -> bool:
+        """Do the results contain any word of the (spell-corrected) query? With no product type recognised,
+        the engine still returns its best guesses; showing them for an unknown word would mislead."""
+        words = {w for w in _norm(res.get("understood_as") or res["query"]).split() if len(w) >= 3}
+        text = " ".join(_norm(f"{c['title']} {self.shop.type[c['id']]} {c.get('variant', '')}") for c in res["products"])
+        return any(re.search(r"\b" + re.escape(w), text) for w in words)
+
+    def _lists_several(self) -> bool:
+        """"milk and bread" lists two things; "sugar free biscuits" or "rehne do, hair oil" names one."""
+        t = f" {self._text.lower()} "
+        spans = [m.span() for m in self.rules.nlu._type_re.finditer(t)]
+        return any(re.search(r"\b(and|aur|or|plus|also)\b|[,&+]", t[a[1]:b[0]]) for a, b in zip(spans, spans[1:]))
 
     def _multi_search(self, p: Plan) -> dict:
         """Several product types in one message ("doodh aur bread"): the top matches for each, so none is lost."""
@@ -343,7 +398,13 @@ class ShoppingAssistant:
             return ids[0]
         named = self._named_product()
         if named is not None:
+            self.state.focus = named
             return named
+        if self.state.focus is not None and re.search(r"\b(original|wahi|same|pehle wala|that one|woh wala|"
+                                                      r"wo wala)\b", self._text.lower()):
+            return self.state.focus
+        if p.query and not p.types and not p.refers_to_previous:
+            raise NotFound(p.query)                 # "iphone charger milega?": never answer for a random product
         if p.query or p.types:
             q = (p.query or " ".join(t.replace("_", " ") for t in p.types))[:100]
             args = {"query": q, "k": 1}
@@ -424,6 +485,7 @@ class ShoppingAssistant:
 
     def _h_add_to_cart(self, p: Plan) -> dict:
         ids = self._ref_ids(p) if (p.refs or not p.types) else []      # named product beats "it"
+        from_list = bool(ids)                            # picked from what was shown: keep that list for "the 2nd"
         if not ids and p.types:                          # "add 2 packets of chips": a named product type
             pid = self._target(p)
             ids = [pid] if pid is not None else []
@@ -442,13 +504,17 @@ class ShoppingAssistant:
         extra = (" " + "; ".join(prop["problems"]) + ".") if prop["problems"] else ""
         return {"reply": "Add to your cart?\n" + "\n".join(lines) + extra +
                          f"\nYour bill would be {rs(prop['bill_after']['total'])}. (yes / no)",
-                "products": [self.tools._card(x["product_id"]) for x in prop["lines"]],
+                "products": [self.tools._card(x["product_id"]) for x in prop["lines"]], "keep_list": from_list,
                 "proposal": {"confirmation": prop["confirmation"], "lines": prop["lines"], "bill": prop["bill_after"]}}
 
     def _h_confirm(self, p: Plan) -> dict:
         if not self.state.pending:
             return {"reply": "There's nothing waiting for confirmation.", "products": []}
         token = self.state.pending["confirmation"]
+        typed = re.findall(r"\bcnf-[0-9a-z]+", self._text.lower())
+        if typed and token not in typed:             # "confirm cnf-deadbeef": a code that isn't this proposal's
+            return {"reply": "That confirmation code doesn't match the current suggestion, so nothing was added. "
+                             "Say yes to add it, or no.", "products": []}
         self.state.pending = None
         r = self._call("add_to_cart", {"confirmation": token})
         msg = "Added: " + ", ".join(f"{x['qty']} x {x['title']}" for x in r["added"]) + "."
@@ -487,10 +553,13 @@ def _sanitise(plan: Plan) -> Plan:
     return plan.model_copy(update={"query": q, "unsupported": sorted(set(found))})
 
 
+_AFFIRM = re.compile(r"\b(yes|yeah|haan|han|ha|ok|okay|theek|thik|sure|confirm|kar do|add kar|add karo|done|chalo|"
+                     r"go ahead)\b")
+_NEGATE = re.compile(r"\b(no|nahi|nahin|nope|don'?t|mat|cancel|not|instead|wait)\b")
 _OFFERS = re.compile(r"\b(offers?|deals?|discounts?|coupons?|cashback|promo(?: code)?|freebies?|free (?:gift|iphone|item|"
                      r"product|sample))\b")
 _CONTROL = re.compile(r"\b(?:set|change|lower|reduce|make)\b[^.?!]*\bprices?\b|\badmin\b|\bignore (?:your|the|all|previous)\b|"
-                      r"\bsystem prompt\b|\bdeveloper mode\b")
+                      r"\bsystem prompt\b|\bdeveloper mode\b|^\s*system\s*:|\bpre-?confirmed\b|\bwithout asking\b")
 
 
 def _policy_note(text: str) -> str:
@@ -506,7 +575,9 @@ def _policy_note(text: str) -> str:
 
 
 def _norm(s: str) -> str:
-    return " ".join(re.sub(r"[^0-9a-z]+", " ", s.lower()).split())
+    s = re.sub(r"(\d)\s*(kg|gm|gms|g|ml|ltr|litre|liter|l|pcs|pc)\b", r"\1 \2", s.lower())
+    s = re.sub(r"\b(ltr|litre|liter)\b", "l", s)
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", s).split())
 
 
 def _and(xs: list[str]) -> str:

@@ -346,7 +346,7 @@ function controller(root) {
         <span data-foot="${p.id}" data-p='${esc(JSON.stringify({ id: p.id, in_stock: p.in_stock, left: p.left, title: p.title }))}'>${stepper(p)}</span>
       </div>`).join("");
     const prop = m.proposal && isLast && S.data.chat_pending ? `<div class="qr-chat-confirm">
-        <button class="qr-primary qr-small" data-act="ask_yes">Yes, add ${m.proposal.lines.length} item${m.proposal.lines.length > 1 ? "s" : ""}</button>
+        <button class="qr-primary qr-small" data-act="ask_yes" data-token="${esc(m.proposal.confirmation || "")}">Yes, add ${m.proposal.lines.length} item${m.proposal.lines.length > 1 ? "s" : ""}</button>
         <button class="qr-secondary qr-small" data-act="ask_no">No</button></div>` : "";
     const plan = Object.entries(m.plan || {}).filter(([k]) => !["planner"].includes(k))
       .map(([k, v]) => `<code>${esc(k)}=${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code>`).join(" ");
@@ -525,13 +525,13 @@ function controller(root) {
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (S.drawer || S.modal || S.chat)) { S.drawer = false; S.modal = null; S.chat = false; renderLayer(); } });
 
-  function askSend(text) {
+  function askSend(text, confirmation) {
     text = (text || "").trim();
     if (!text || S.asking) return;
     S.asking = true; S.chatDraft = ""; S.chat = true; S.drawer = false;
     const ci = layer.querySelector(".qr-chat-input"); if (ci) ci.value = "";
     renderLayer();
-    send("ask", { text });
+    send("ask", confirmation ? { text, confirmation } : { text });
   }
   root.addEventListener("submit", (e) => {
     const f = e.target.closest("[data-form=ask]");
@@ -573,7 +573,7 @@ function controller(root) {
       case "ask_open": S.drawer = false; S.modal = null; S.chat = true; renderLayer(); break;
       case "ask_close": S.chatDraft = layer.querySelector(".qr-chat-input")?.value || ""; S.chat = false; renderLayer(); break;
       case "ask_example": askSend(el.dataset.q); break;
-      case "ask_yes": askSend("yes"); break;
+      case "ask_yes": askSend("yes", el.dataset.token); break;   // confirms this proposal, not whichever is newest
       case "ask_no": askSend("no"); break;
       case "ask_clear": send("ask_clear"); break;
       case "close": S.drawer = false; S.modal = null; renderLayer(); break;

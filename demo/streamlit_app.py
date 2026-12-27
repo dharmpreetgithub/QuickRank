@@ -135,13 +135,13 @@ def assistant(sh, sess):
     return a
 
 
-def ask(sh, sess, text: str) -> None:
+def ask(sh, sess, text: str, confirmation: str | None = None) -> None:
     text = text.strip()[:300]
     if not text:
         return
     chat = st.session_state.setdefault("qr_chat", [])
     chat.append({"role": "user", "text": text})
-    t = assistant(sh, sess).respond(text)
+    t = assistant(sh, sess).respond(text, confirmation)
     chat.append({"role": "assistant", "text": t["reply"], "products": t["products"][:8], "proposal": t["proposal"],
                  "plan": {k: v for k, v in t["plan"].items() if v not in (None, [], {}, "", False)},
                  "trace": t["trace"], "grounded": t["grounding"]["grounded"], "ms": t["ms"],
@@ -167,7 +167,8 @@ def main():
             if evt.get("type") == "need_vocab":
                 st.session_state.qr_vocab_sent = False
             elif evt.get("type") == "ask":
-                ask(sh, sess, str(evt.get("text", "")))
+                tok = evt.get("confirmation")
+                ask(sh, sess, str(evt.get("text", "")), str(tok)[:40] if tok else None)
             elif evt.get("type") == "ask_clear":
                 st.session_state.qr_chat = []
                 assistant(sh, sess).tools.cancel_pending()
