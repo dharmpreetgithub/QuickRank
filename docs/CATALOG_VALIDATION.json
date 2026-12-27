@@ -4,7 +4,7 @@
   {
    "catalogue": "release artifacts-v2",
    "products": 3355,
-   "products_with_errors": 80,
+   "products_with_errors": 104,
    "products_with_warnings_only": 10,
    "price_min": 1.0,
    "price_max": 27267.0,
@@ -46,6 +46,12 @@
      "count": 26
     },
     {
+     "type": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "count": 24
+    },
+    {
      "type": "soap",
      "check": "pack_order",
      "severity": "error",
@@ -72,100 +78,100 @@
    ],
    "examples": [
     {
-     "product_id": 902,
-     "title": "Gauganga Shimla Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 16510 is above Rs 2000"
+     "product_id": 2197,
+     "title": "Neelpure Chicken Instant Noodles 280 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 904,
-     "title": "Gauganga Green Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 16430 is above Rs 2000"
+     "product_id": 2201,
+     "title": "Tejgram Chicken Instant Noodles 70 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 906,
-     "title": "Gauganga Fuji Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 16543 is above Rs 2000"
+     "product_id": 2202,
+     "title": "Tejgram Chicken Instant Noodles 280 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 908,
-     "title": "Gaunaturals Shimla Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 11636 is above Rs 2000"
+     "product_id": 2208,
+     "title": "Gauleaf Chicken Instant Noodles 70 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 909,
-     "title": "Gaunaturals Kinnaur Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 14152 is above Rs 2000"
+     "product_id": 2209,
+     "title": "Gauleaf Chicken Instant Noodles 280 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 911,
-     "title": "Gaunaturals Green Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 13492 is above Rs 2000"
+     "product_id": 2215,
+     "title": "Zestbhog Chicken Instant Noodles 70 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 912,
-     "title": "Gaunaturals Fuji Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 14405 is above Rs 2000"
+     "product_id": 2216,
+     "title": "Zestbhog Chicken Instant Noodles 280 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 914,
-     "title": "Urjadhara Shimla Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 15864 is above Rs 2000"
+     "product_id": 2221,
+     "title": "Lalnaturals Chicken Instant Noodles 70 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 916,
-     "title": "Urjadhara Kinnaur Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 12648 is above Rs 2000"
+     "product_id": 2228,
+     "title": "Zestganga Chicken Instant Noodles 70 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 918,
-     "title": "Urjadhara Green Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 16091 is above Rs 2000"
+     "product_id": 2232,
+     "title": "Gaukart Chicken Instant Noodles 70 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 919,
-     "title": "Urjadhara Fuji Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 17226 is above Rs 2000"
+     "product_id": 2233,
+     "title": "Gaukart Chicken Instant Noodles 280 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     },
     {
-     "product_id": 920,
-     "title": "Jivinaturals Shimla Apple 1 kg",
-     "type_key": "apple",
-     "check": "price_range",
-     "severity": "warn",
-     "detail": "Rs 21693 is above Rs 2000"
+     "product_id": 2239,
+     "title": "Gaugram Chicken Instant Noodles 70 g",
+     "type_key": "noodles",
+     "check": "veg_flag",
+     "severity": "error",
+     "detail": "marked vegetarian but the title names a non-veg item"
     }
    ]
   },

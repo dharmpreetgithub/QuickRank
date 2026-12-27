@@ -93,11 +93,24 @@ query by query, `scripts/compare_lite.py`) and deployed that. The API is tested 
 it is publicly deployed.
 
 **Where is the GenAI?** A shopping assistant that plans requests like "breakfast for 4 under Rs 300" or
-"ingredients for paneer butter masala" and carries them out with eight typed tools over the real engine and
+"ingredients for paneer butter masala", follows the conversation ("make it 400", "no eggs, veg only", "no I
+meant the other one", "remove the milk") and carries requests out with typed tools over the real engine and
 cart. The design choice I'd defend: the LLM only *plans* (returns a validated JSON intent and constraints); it
 never writes product facts. Replies are built from tool results and checked: every rupee amount and product
 name must come from the tools, and claims about nutrition or health are blocked because the data has none.
-The cart changes only through a single-use confirmation token after the shopper says yes.
+The cart changes only through a single-use confirmation token after the shopper says yes to that proposal.
+
+**How does it follow a conversation?** It's a classic NLU → dialogue state tracking → policy pipeline. The
+planner turns each message into intent, constraints and *dialogue cues* (a budget change, a diet change, "the
+other one", "bigger pack", a swap, a cart operation). A resolver then reads them against state: the pending
+proposal, the last search or basket as executed, the lists shown and a standing veg-only preference. So "make
+it 400" re-runs the last basket with a new budget; "bread 2 kar do" proposes a quantity change to the bread in
+the cart. It's deterministic, and the resolved plan is in the trace, so every rewrite is inspectable.
+
+**What does "explicit confirmation" mean exactly?** The proposal is answered by the very next message; anything
+else withdraws it. Only a yes confirms ("haan", "ok", "theek hai, add kar do"). "add karo" alone could be a new
+request, so it repeats the proposal and waits. The Yes button carries its own proposal's token, so it can't
+confirm a newer one, and a typed or "pre-approved" token confirms nothing.
 
 **But is it actually using an LLM?** By default, no: the default planner is deterministic and costs nothing,
 and the LLM planner is optional, behind a provider-independent interface (Anthropic or any OpenAI-compatible
@@ -105,13 +118,19 @@ server), with validation, a retry, a timeout, a fallback to rules and token acco
 a fake provider but hasn't been evaluated on a real model, because that needs an API key. I'd present it as
 "LLM-ready, evaluated offline", not as an LLM product.
 
-**How do you evaluate the assistant?** Three fixed benchmarks (68 conversations, 106 turns), scoring intent,
-constraint extraction, tool selection, tool success, groundedness, budgets, confirmation safety and
-disclaimers, plus latency and tokens. Held-out sets were written before being run: first runs were 14/16 and
-16/21 conversations fully correct. The second one found a real safety bug, a stale proposal confirmed by a
-later "yes" (now any other message withdraws it), and a crash on "add 500 packets". Reading replies, not
-metrics, found that pack sizes never reached the engine. Everything now passes, so the sets are no longer
-held-out; the safety invariants are CI tests at 100%.
+**How do you evaluate the assistant?** I separate development sets from **blind** sets. Blind sets are written
+by a separate agent from a one-page brief, with no access to the code or the other sets, and committed unread
+before they're run; the first run is the generalisation number. The scorer reports conversation correctness,
+request-level understanding (intent + constraints + right products), wrong products, and cart safety (changed
+without a confirmation, confirmation that changed nothing, cart contents after each turn). On the final blind set
+(40 conversations, 117 turns) the first run was 19/40 conversations and 85% of requests understood, against 13/40
+and 68% for the code before this round, with zero wrong products. Two turns changed the cart on "add karo"
+answering a pending proposal, which the blind author didn't count as a yes; I made that stricter after the run.
+Fixes after the run bring it to 35/40, but that's a development score now, and I say so.
+
+**Why not just tune until everything passes?** Because then the number measures the test, not the system. Every
+blind set is used once for measurement and then becomes development data; the honest figure is always the first
+run, and the next measurement needs a new set.
 
 **Why does the corrected price data matter if it doesn't improve NDCG?** Because ranking metrics aren't the
 only thing prices drive. Shoppers see prices, unit prices, budget filters, price sorting, basket totals, free-
@@ -121,5 +140,6 @@ distorted feature would carry that distortion into any future world where price 
 not modelling price-sensitive shoppers is itself the finding: it's why the fix can't move NDCG here.
 
 **What would you do next?** A cross-encoder re-ranker for relevance; price-sensitive shoppers in the simulator
-so price features can be evaluated; an LLM planner evaluated on the same benchmarks; a fresh held-out set;
+so price features can be evaluated; an LLM planner evaluated on a fresh blind set (the rule planner still fully handles only about half of new
+conversations);
 multi-worker serving with shared inventory (DESIGN §8).

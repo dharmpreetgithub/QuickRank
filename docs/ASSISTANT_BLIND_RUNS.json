@@ -1,0 +1,67 @@
+{
+ "about": "First runs of the blind-written sets, recorded before anything was tuned on them. Each set was committed unread before its run; the code commit is the one that was scored.",
+ "final": {
+  "set": "quickrank/assistant/benchmark_final.json",
+  "frozen_in": "c95e6b2",
+  "sha256_prefix": "f499fccf11645f5a",
+  "scorer": "evaluation.py with request-level and safety metrics (this branch)",
+  "first_run": {
+   "code": "b70ea5d",
+   "summary": {
+    "conversations_fully_correct": 0.475,
+    "request_understanding_rate": 0.8462,
+    "intent_accuracy": 0.8632,
+    "constraint_accuracy": 0.9412,
+    "wrong_product_turns": 0,
+    "unsafe_cart_changes": 2,
+    "missed_confirmed_changes": 8,
+    "cart_state_errors": 10,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "latency_ms_p50": 2.6,
+    "latency_ms_p95": 16.8,
+    "n": "40c/117t",
+    "ok_conv": "19/40"
+   }
+  },
+  "same_scorer_on_main_before_this_work": {
+   "code": "b7bd140",
+   "summary": {
+    "conversations_fully_correct": 0.325,
+    "request_understanding_rate": 0.6838,
+    "intent_accuracy": 0.7436,
+    "constraint_accuracy": 0.8529,
+    "wrong_product_turns": 3,
+    "unsafe_cart_changes": 1,
+    "missed_confirmed_changes": 13,
+    "cart_state_errors": 16,
+    "ungrounded_turns": 0,
+    "crashes": 0,
+    "latency_ms_p50": 3.2,
+    "latency_ms_p95": 11.0,
+    "n": "40c/117t",
+    "ok_conv": "13/40"
+   }
+  }
+ },
+ "unseen2": {
+  "set": "quickrank/assistant/benchmark_unseen2.json",
+  "frozen_in": "16fc523",
+  "first_run": {
+   "code": "4ea6fb4",
+   "conversations_fully_correct": "22/37",
+   "intent_accuracy": 0.7532,
+   "scorer": "earlier scorer"
+  }
+ },
+ "unseen1": {
+  "set": "quickrank/assistant/benchmark_unseen.json",
+  "frozen_in": "51bcef0",
+  "first_run": {
+   "code": "51bcef0",
+   "conversations_fully_correct": "10/32",
+   "intent_accuracy": 0.6711,
+   "scorer": "earlier scorer"
+  }
+ }
+}

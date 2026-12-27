@@ -272,7 +272,7 @@ def main() -> int:
         pg.click(".qr-chat-confirm [data-act=ask_yes]"); idle()
         check("assistant: confirmed items in the shop's cart", cart_count() == before + len(prices))
         pg.locator(".qr-how summary").last.click()
-        check("assistant: trace shows the tool calls", "add_to_cart" in pg.locator(".qr-how").last.inner_text())
+        check("assistant: trace shows the tool calls", "propose_cart_change" in pg.locator(".qr-how").last.inner_text())
         pg.fill(".qr-chat-input", "which paneer has the most protein"); pg.press(".qr-chat-input", "Enter"); idle()
         check("assistant: refuses nutrition claims", "no nutrition" in pg.locator(".qr-msg.qr-bot").last.inner_text())
         pg.click(".qr-chat [data-act=ask_close]")
