@@ -37,8 +37,10 @@ def comparable_measure(row, piece_sizes: dict = PIECE_SIZE) -> Size:
     return measure(Size(float(row.size_base), row.size_unit), piece)
 
 
-NON_VEG_WORDS = re.compile(r"\b(?:chicken|mutton|fish|egg|eggs|prawn|prawns|meat|keema|bacon|ham|pork|beef|"
-                           r"tuna|salmon)\b", re.I)
+# A guard against one known inconsistency (a veg type with a non-veg variant), not a classifier: it can only
+# withdraw a veg flag, never grant one. "egg-free" / "without egg" don't count as naming egg.
+NON_VEG_WORDS = re.compile(r"(?<!no )(?<!without )\b(?:chicken|mutton|fish|egg|eggs|prawn|prawns|meat|keema|bacon|ham|"
+                           r"pork|beef|tuna|salmon)\b(?![- ]?free)", re.I)
 
 
 def veg_contradictions(products: pd.DataFrame) -> pd.Series:

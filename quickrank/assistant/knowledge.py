@@ -36,4 +36,6 @@ RECIPES: dict[str, dict] = {
 UNSUPPORTED_ATTRIBUTES = ("protein", "calorie", "calories", "healthy", "healthier", "healthiest", "weight loss",
                           "diabetic", "diabetes", "best rated", "top rated", "rated", "nutrition", "nutritious",
                           "sugar free", "sugar-free", "low sugar", "gluten", "keto", "organic", "vitamin", "fibre",
-                          "fiber", "ingredients list", "rating", "ratings", "review", "reviews", "allergen")
+                          "fiber", "ingredients list", "rating", "ratings", "review", "reviews", "allergen",
+                          "vegan", "jain", "halal", "lactose", "dairy free", "dairy-free")
+DIET_ATTRIBUTES = ("vegan", "jain", "halal", "lactose", "dairy free", "dairy-free")
