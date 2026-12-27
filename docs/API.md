@@ -88,6 +88,30 @@ catalog index loaded.
               "retrieved_by": ["bm25", "dense"]}]}
 ```
 
+## Shopping assistant
+
+Scope `search:read`. A conversation belongs to the token's client; another client gets 404 for it. Each
+conversation has a demo cart (nothing is ordered or charged) and reads live inventory, so stock events posted
+above are seen on the next message. Design and evaluation: [ASSISTANT.md](ASSISTANT.md).
+
+| endpoint | body | returns |
+|---|---|---|
+| `POST /v1/assistant/conversations` | `{"store_id": 4}` | `201 {"conversation_id", "store_id", "store", "planner", "note"}` |
+| `POST /v1/assistant/conversations/{id}/messages` | `{"text": "breakfast for 4 under 300"}` (1–300 chars) | `{"reply", "products", "proposal", "cart", "plan", "trace", "grounding", "usage", "ms"}` |
+| `GET /v1/assistant/conversations/{id}/cart` | | `{"items", "count", "subtotal", "delivery_fee", "total", "to_free"}` |
+| `GET /v1/assistant/tools` | | the 8 tools with descriptions and JSON input schemas |
+
+```bash
+CID=$(curl -s -X POST $API/v1/assistant/conversations -H "authorization: Bearer $TOKEN" \
+      -H 'content-type: application/json' -d '{"store_id": 4}' | jq -r .conversation_id)
+curl -s -X POST $API/v1/assistant/conversations/$CID/messages -H "authorization: Bearer $TOKEN" \
+     -H 'content-type: application/json' -d '{"text": "add the first one"}' | jq '.proposal, .trace'
+# -> a proposal with a confirmation token; nothing is in the cart until the next message is "yes"
+```
+
+`trace` lists every tool call (`tool`, `args`, `ok`, `ms`, `summary` or `error`); `grounding.grounded` is
+false only if the reply could not be verified, in which case `reply` is a safe fallback message.
+
 ## Operations
 
 | Endpoint | Purpose |

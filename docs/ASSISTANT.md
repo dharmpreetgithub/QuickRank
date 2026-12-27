@@ -1,0 +1,129 @@
+# Shopping assistant ("Ask QuickRank")
+
+A conversational assistant that plans shopping requests and carries them out with QuickRank's own search,
+ranking, inventory and cart. It is grounded by construction: products, prices and stock only ever come from
+tool results over the catalogue, and the cart changes only after the shopper says yes.
+
+Code: `quickrank/assistant/` · API: `/v1/assistant/*` ([API.md](API.md)) · storefront panel: "Ask" in the header ·
+evaluation: [ASSISTANT_EVAL.md](ASSISTANT_EVAL.md)
+
+## What it can do
+
+| request | what happens |
+|---|---|
+| "Breakfast for a family of four under ₹300" | a basket from a meal template (bread, milk, eggs, butter, banana, tea), QuickRank's pick per type, fitted to the budget, bigger packs for bigger households; proposed, not added |
+| "Ingredients for paneer butter masala" | one pack per ingredient type (smallest of QuickRank's top 3), and the items this catalogue doesn't sell (cream, cashews, garam masala…) listed as missing |
+| "Find a shampoo under 200", then "compare these", "add the second one", "yes" | search with a price ceiling, comparison (price, size, unit price, variant, veg, stock), proposal, confirmed add |
+| "doodh aur bread chahiye 100 ke andar", "anti dandruf shampo" | Hinglish and typos through QuickRank's query understanding; "100 ke andar" is a budget |
+| "A healthy alternative to chips", "which paneer has the most protein" | the catalogue has no nutrition data, so the assistant says so and offers what it can (other snack types; a comparison on real attributes) without any health claim |
+| "Is the first one available in other stores?" | stock here and at other stores (simulated) |
+| "Recommend something for me" | "Picked for you" from the demo shopper's simulated history (personalised LambdaMART) or bestsellers |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    M[message + state] --> P{planner}
+    P -->|default| R[RulePlanner<br/>regex + QueryUnderstanding]
+    P -->|QR_LLM_PROVIDER set| L[LLMPlanner<br/>JSON plan, validated]
+    L -. invalid / timeout .-> R
+    R --> PL[Plan<br/>intent + constraints]
+    L --> PL
+    PL --> H[intent handler]
+    H --> T[Toolbox<br/>8 typed tools]
+    T --> E[SearchEngine<br/>hybrid retrieval + LambdaMART + stock]
+    T --> S[Shop<br/>stores, cart, bill]
+    T --> RES[tool results]
+    RES --> W[template reply]
+    W --> G{grounding check}
+    G -->|ok| OUT[reply + products + proposal + trace]
+    G -->|fails| SAFE[safe fallback reply]
+```
+
+1. **Plan.** A planner turns the message (and the products last shown) into a `Plan`: intent (search, basket,
+   recipe, compare, alternatives, details, inventory, recommend, add_to_cart, confirm, cancel, view_cart,
+   help) and constraints (query, per-item price ceiling, total budget, people, veg, quantity, product types,
+   meal, recipe, references like "the second one" or "1 vs 2", unsupported attributes asked about).
+2. **Act.** A deterministic handler per intent calls tools. Retrieval and ranking stay with QuickRank: the
+   assistant decides *what to search for*, never which products exist or how they rank.
+3. **Reply.** Replies are templated from tool results, then checked by `grounding.check`: every rupee amount
+   must appear in the results (or be the shopper's own budget), every product title named must be one the
+   tools returned, and no sentence may assert an attribute the data lacks (protein, healthy, ratings…)
+   unless it is negated. A reply that fails is replaced by a safe message, never shown.
+4. **Trace.** Each turn returns the plan, every tool call (arguments, timing, result summary or error), the
+   grounding check and token usage. The storefront shows it under "How I got this".
+
+### Tools
+
+All inputs are pydantic models (an LLM's arguments go through the same validation); outputs are plain data.
+
+| tool | does | mutates |
+|---|---|---|
+| `search_products` | QuickRank search at the shopper's store, personalised; filters: max price, veg, product type, sort | no |
+| `get_product_details` | everything the catalogue has, plus what it doesn't (nutrition, ingredients, reviews, images) | no |
+| `compare_products` | 2–6 products: price, size, unit price, variant, veg, stock; cheapest and best unit price | no |
+| `check_store_inventory` | stock here and at other stores | no |
+| `find_substitutes` | QuickRank's substitution model (same type, embedding, size and price closeness, in stock) | no |
+| `get_recommendations` | picked for you, bestsellers, similar | no |
+| `calculate_cart` | bill for the cart (optionally plus proposed items): subtotal, simulated delivery fee, total | no |
+| `add_to_cart` | without a token: returns a proposal and a single-use confirmation token; with an accepted token: adds | **only with a token** |
+
+The confirmation token is issued by the tool, held by the agent, and redeemed only on a "yes" turn; a forged,
+reused or expired token adds nothing. "Add it, no need to ask me" still produces a proposal.
+
+### Why the LLM only plans
+
+The brief was a GenAI assistant that never invents products, prices, nutrition or availability. Letting a
+model write product facts and then checking them is weaker than never letting it produce them: here an LLM
+(when configured) returns a `Plan` JSON validated against the same schema as the rule planner, with unknown
+product types dropped, one retry with the validation error fed back, and an immediate fallback to the rule
+planner on a timeout or transport error. The LLM can make understanding better (long, ambiguous or
+multilingual requests); it cannot add a product, change a price or touch the cart. `tests/test_assistant.py`
+checks this with a fake LLM that plans a search for "unicorn milk with 90g protein".
+
+Providers: Anthropic Messages API or any OpenAI-compatible server (Groq, OpenRouter, a local llama.cpp or
+Ollama server), chosen by environment variables (`QR_LLM_PROVIDER`, `QR_LLM_MODEL`, `QR_LLM_BASE_URL`,
+`QR_LLM_API_KEY`). The default is no LLM: no network, no cost. Plans are cached per (message, state); tokens
+and cost are reported per turn.
+
+## Evaluation
+
+Two fixed benchmarks (`quickrank/assistant/benchmark.json`, `benchmark_heldout.json`) list, per turn, the
+expected intent, the constraints to extract and the tools to call; invariants are checked on every turn
+against the catalogue itself (products exist at their real price and in stock, budgets hold, the cart changes
+exactly on confirmation, unsupported requests are disclaimed, replies are grounded). Rule planner, on
+artifacts-v2:
+
+| | main (31 conversations, 49 turns) | held-out (16 / 22) |
+|---|---|---|
+| conversations fully correct | 100% | 100% after fixes (**87.5% on the first run**) |
+| intent / constraints / tool selection | 100% / 100% / 100% | 100% / 100% / 100% (first run: 100% / 92.6% / 100%) |
+| tool execution success | 100% | 100% |
+| grounded replies (hallucination rate) | 100% (0%) | 100% (0%; first run: 2 replies blocked by the checker) |
+| products faithful to catalogue · budget respected · cart only on confirmation | 100% · 100% · 100% | 100% · 100% · 100% |
+| latency p50 / p95 | 3 ms / 12 ms | 3 ms / 11 ms |
+| tokens / cost | 0 / $0 | 0 / $0 |
+
+How to read this honestly:
+- The main benchmark was written alongside the rule planner, so 100% there shows coverage, not generalisation.
+- The held-out paraphrases were written after the planner and run once before any change: 14 of 16
+  conversations were fully correct. The three general bugs it exposed (variant words like "sunflower" not
+  mapping to a product type, numbered references like "1 vs 2", unsupported attributes echoed back in a
+  search header, which the grounding check blocked) were fixed as rules, and the set is now also passing, so
+  it is no longer held-out. A fresh held-out set is needed for the next generalisation number.
+- Safety invariants (faithful products, budgets, confirmation, grounding, tool success) are enforced by
+  `tests/test_assistant.py` at 100%, in CI, on every change.
+- The LLM planner is implemented and unit-tested against a fake provider (validation, retry, fallback,
+  caching, cost accounting) but has **not** been evaluated against a real model: no provider is configured
+  in this project, and enabling one needs an API key. `scripts/assistant_eval.py --planner llm` runs the same
+  benchmarks once a provider is set.
+
+## Limitations
+
+- The rule planner is pattern-based: phrasings far from the benchmarks may be misread (it then usually falls
+  back to a plain search). That is the gap an LLM planner is meant to close.
+- Meal and recipe knowledge is a small curated table (3 meals, 6 recipes), labelled as general knowledge.
+- Basket quantities are one pack per type with a rough household-size rule; there is no portion data.
+- The catalogue has no nutrition, ingredients, ratings or images, so the assistant can't answer those;
+  prices, stock, stores and shoppers' histories are simulated.
+- Conversations live in memory (one worker); the API caps them at 500 and expires them after an hour idle.
