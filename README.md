@@ -131,9 +131,10 @@ demo/              Streamlit public demo: storefront UI (storefront/), shop back
   (0.90+) use large pretrained transformers; a cross-encoder for the top 20 is the clear next step.
 - The simulated catalogue in release `artifacts-v2` has a pack-pricing units bug (80 of 3,355 SKUs, e.g.
   "Apple 1 kg" at Rs 16,000+). It is fixed in the simulator code with regression tests and a catalogue
-  validator ([docs/CATALOG_VALIDATION.md](docs/CATALOG_VALIDATION.md)); the simulator models have not yet
-  been retrained on the corrected world, so the simulator metrics above are from the world with the bug.
-  The ESCI results are unaffected (real Amazon data, no prices).
+  validator ([docs/CATALOG_VALIDATION.md](docs/CATALOG_VALIDATION.md)). A retrained v3 candidate scores
+  NDCG@10 0.8232 vs 0.8228 on the same sessions (no regression; [docs/MODEL_COMPARISON_V3.md](docs/MODEL_COMPARISON_V3.md));
+  it is not published yet, so the release metrics above are still v2's. The price features turn out to
+  carry no signal in this simulator (its shoppers ignore price); the ESCI results are unaffected.
 - The demo runs a single worker with in-memory stock; SQLite is not durable across container restarts.
   DESIGN §8 lists what changes for multiple workers and regions.
 
