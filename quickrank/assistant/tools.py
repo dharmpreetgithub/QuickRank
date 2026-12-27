@@ -284,6 +284,10 @@ class Toolbox:
                         problems.append(f"{self.shop.title[pid]} is already {have} in your cart" if have
                                         else f"{self.shop.title[pid]} is not in your cart")
                     continue
+                if target < asked:                   # capped by stock or the per-item limit: say so
+                    left = int(self.shop.qty[self.s.store, pid])
+                    problems.append(f"only {left} of {self.shop.title[pid]} in stock here, so {target}, not {asked}"
+                                    if left < min(asked, 20) else f"at most 20 of one item, so {target}, not {asked}")
                 price = float(self.shop.price[pid])
                 lines.append({"product_id": pid, "title": self.shop.title[pid], "price": price, "from_qty": have,
                               "to_qty": target, "qty": target - have if target > have else 0,

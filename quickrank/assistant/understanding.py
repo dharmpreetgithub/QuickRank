@@ -111,6 +111,7 @@ class Understanding:
     qty_requested: int | None = None      # what the shopper actually asked for
     size: str | None = None               # pack size, e.g. "5 kg", passed on to the search engine
     pack: int | None = None               # "12 wale": a count that names the pack (12 eggs), not how many packs
+    pack_pref: str | None = None          # small | big: "sab ka chota pack" (the smallest pack of each)
     k: int | None = None
     sort: str = "relevance"
     types: list[str] = field(default_factory=list)
@@ -192,9 +193,11 @@ class MessageUnderstanding:
             for tkey, _disp, variants, *_ in specs:
                 for v in variants:
                     owners.setdefault(normalize(v), set()).add(tkey)
+        self.variant_words: set[str] = set()                 # "sugar free", "garlic": words naming a variant
         for v, ts in owners.items():
             if len(ts) == 1 and v not in self.type_words and len(v) > 3:
                 self.type_words[v] = next(iter(ts))
+                self.variant_words.add(v)
         for w, tkey in _HINGLISH_TYPES.items():               # everyday words the catalogue aliases miss
             if tkey in {k for s in CATALOG_SPEC.values() for k, *_ in s}:
                 self.type_words.setdefault(w, tkey)
@@ -208,6 +211,7 @@ class MessageUnderstanding:
         t = re.sub(r"\bch(?:ee|ea|e|i)a?p+[ei]?st\b", "cheapest", t)   # "chepest", "cheapst": not cheese
         t = re.sub(r"(\d)\s*(?:kilo|kgs|kilogram)\b", r"\1 kg", t)
         t = re.sub(r"\b(kr|kro)\b", lambda m: {"kr": "kar", "kro": "karo"}[m.group(1)], t)    # chat shorthand
+        t = re.sub(r"(\d)\s*(?:litr|lit|ltrs|litres|liters)\b", r"\1 l", t)
         t = re.sub(r"(\d)\s*(kg|gm|gms|g|ml|ltr|litre|liter|l|pcs|pc)\b", r"\1 \2", t)   # "1l" -> "1 l"
         t = re.sub(r"\b(kardo|krdo|kar dijiye|kar dena)\b", "kar do", t)
         t = re.sub(r"\bparty (?:ke |ki |wale )?snacks?\b|\bsnacks? (?:for|ke liye) (?:a )?party\b",
@@ -223,7 +227,7 @@ class MessageUnderstanding:
                 break
         refword = bool(_ORDREF.search(t) or re.search(r"\b(isko|ise|isse|usko|use|wo|woh|ye wala|yeh wala|this one|that one|it|"
                                                        r"(?:\d)(?:st|nd|rd|th) (?:one|wala))\b", t))
-        addverb = bool(re.search(r"\b(add|daal|daalo|dalo|daal do|dal do)\b", t))
+        addverb = bool(re.search(r"\b(add|daal|daalo|dalo|daal do|dal do|de do|dedo|de dena|dijiye)\b", t))
         if u.intent == "search" and not addverb and not self._type_re.search(t) and re.search(
                 r"\b(cancel|chhodo|chodo|rehne do|mat karo|never mind|forget it)\b", t):
             u.intent = "cancel"          # "chhodo, cancel karo"
@@ -335,18 +339,23 @@ class MessageUnderstanding:
                     break
         return u
 
-    @staticmethod
-    def _intent_fixes(t: str, u: Understanding, each: bool, addverb: bool) -> None:
+    def _intent_fixes(self, t: str, u: Understanding, each: bool, addverb: bool) -> None:
         """Everyday phrasings that the intent rules above miss."""
         if u.intent == "search" and u.types and each:
             u.intent = "add_to_cart"                 # "detergent, dishwash, garbage bag - sab ek ek"
+        if u.intent == "search" and len(u.types) >= 2 and self._all_counted(t, u.types):
+            u.intent = "add_to_cart"                 # "atta 10 kg 1, cheeni 1 kg 2, namak 1": a proposal, nothing more
+        if u.intent == "search" and re.fullmatch(r"\s*(?:mera |my |the )?(?:cart|basket|bag)(?:\s+(?:dikhao|dikha|"
+                                                 r"dikhana|dikha do|dekho|dekhna|show|please|pls|zara|check|"
+                                                 r"kya hai|me kya hai|batao))*\s*\W*", t):
+            u.intent = "view_cart"                   # "cart", "cart dikhana zara"
         if u.intent == "cancel" and (u.pack or u.size or (u.types and re.search(r"\b(lo|le lo|chahiye|wala|wali)\b", t))):
             u.intent = "add_to_cart"                 # "nahi 12 wale chahiye", "nahi wait atta 5kg wala lo"
         if u.intent == "search" and re.search(r"\bcart (?:me|mein|main) (?:kya|kuch)\b|\b(?:kuch )?gaya kya\b|"
                                               r"\bwhat'?s in (?:my|the) cart\b|\bcart check\b", t):
             u.intent = "view_cart"
         if u.intent == "search" and not u.types and re.search(
-                r"\b(?:iski|iske|uski|uske|is ki|is ke) (?:jagah|badle)\b|\bkuch aur (?:do|dikhao|dikha do|batao)\b|"
+                r"\b(?:iski|iske|uski|uske|is ki|is ke) (?:jagah|badle)\b|\bkuch aur (?:do|de do|dikhao|dikha do|batao)\b|"
                 r"\b(?:koi )?similar\b|\biske jaisa\b|\baisa hi koi\b|\bsomething else\b",
                 t):
             u.intent = "alternatives"
@@ -357,10 +366,25 @@ class MessageUnderstanding:
             u.intent = "cancel"
         if u.intent == "search" and u.unsupported and re.search(r"\b(ye|yeh|ya|this|it|isme|iska|iski|ye wala)\b", t):
             u.intent = "details"                     # "ye jain certified h?"
+        if u.intent == "add_to_cart" and not u.recipe and not u.meal and re.search(
+                r"\b(?:ka|ki|ke) (?:saman|samaan|saaman|ingredients?|cheezein|cheezen)\b", t):
+            u.intent = "search"                      # "pav bhaji ka saman de do": what's needed, not an add
         if u.intent == "search" and not u.types and addverb and u.qty and not u.refs:
             u.intent, u.refers_to_previous = "add_to_cart", True    # "theek h 1 add kar do": the one just shown
         if u.intent == "search" and not u.types and addverb and re.search(r"\bsab\b|\bsabhi\b|\beverything\b", t):
             u.intent, u.refs = "add_to_cart", [-99]   # "sab add kar do": everything just shown
+
+    def _all_counted(self, t: str, types: list[str]) -> bool:
+        """Does every product named carry its own count ("bread 2, milk 3", "atta 10 kg 1, cheeni 1 kg 2")?"""
+        unit = r"(?:kg|g|gm|ml|l|ltr|litre|pc|pcs|rs|log)"
+        seen = {}
+        for start, end, tkey in self._type_spans(f" {t} "):
+            tt = f" {t} "
+            after = re.match(r"\s*(?:\d+(?:\.\d+)?\s*" + unit + r"\b)?\s*(\d{1,2})\b(?!\s*(?:" + unit[3:-1] +
+                             r"|wala|wale|wali|vala|ka|ki|ke)\b)", tt[end:])
+            before = re.search(r"\b(\d{1,2})\s+(?:x\s+)?$", tt[:start])
+            seen[tkey] = seen.get(tkey, False) or bool(after or before)
+        return len(seen) >= 2 and set(types) <= set(seen) and all(seen.values())
 
     @staticmethod
     def _counts(t: str, u: Understanding) -> str:
@@ -372,7 +396,8 @@ class MessageUnderstanding:
         pats = [(r"\b" + num + r"\s*-\s*\1\b" + unit, 1), (r"\b(ek) ek\b", 1),
                 (r"\b(?:bas|sirf|only|just)\s+" + num + r"\b" + unit + r"(?:\s+(?:hi|packet|pack|chahiye))?", 1),
                 (r"\b\d{1,2}\s+(?:nahi|nhi|not|na)\s*,?\s+" + num + r"\b" + unit, 1),
-                (r"\b" + num + r"\s+(?:add|daal|dal|daalo|dalo)\b", 1)]
+                (r"\b" + num + r"\s+(?:(?:bottles?|packets?|packs?|box(?:es)?|trays?|jars?|dabb[ae])\s+)?"
+                 r"(?:add|daal|dal|daalo|dalo|de do|dedo|de dena|dijiye)\b", 1)]
         for rx, g in pats:
             if (m := re.search(rx, t)):
                 w = m.group(g)
@@ -381,7 +406,8 @@ class MessageUnderstanding:
                     u.qty_requested, u.qty = n, max(1, min(n, 20))
                     if rx is pats[2][0] or rx is pats[3][0]:
                         u.number = float(n)          # "4 nahi 3", "bas 1": the quantity, as an edit
-                    keep = " add " if re.search(r"\b(add|daal|dal|daalo|dalo)\b", m.group(0)) else " "
+                    keep = " add " if re.search(r"\b(add|daal|dal|daalo|dalo|de do|dedo|de dena|dijiye)\b",
+                                                m.group(0)) else " "
                     t = t[:m.start()] + keep + t[m.end():]
                 break
         if (m := re.search(r"\b(\d{1,3})\s+(?:wale|wala|wali|vale|vala)\b", t)) and not re.search(
@@ -403,6 +429,12 @@ class MessageUnderstanding:
             u.veg = True
             if u.intent == "cancel":                   # "no eggs please" is not a "no" to the proposal
                 u.intent = "search"
+        if re.search(r"\b(sab ka|sabka|sab ke|sab ki|har ek|dono|teeno|sabhi|each|all)\b", t) and not u.types and \
+                re.search(r"\b(chota|chhota|choti|chhoti|smallest|small|bada|badi|bade|biggest|big)\b(?:\s+(?:pack|packet|"
+                          r"size|wala|wali))?", t) and (u.qty or addverb or u.intent in ("add_to_cart", "search")):
+            u.pack_pref = "big" if re.search(r"\b(bada|badi|bade|biggest|big)\b", t) else "small"
+            u.intent, u.refs, u.edit = "add_to_cart", [-98], None     # "sab ka chota pack 1-1": a proposal
+            return
         if re.search(r"\b(?:the )?other (?:one|wala|wali)\b|\bmeant the other\b|\bnot (?:this|that) one\b|\bwo dusra\b", t):
             u.edit = "other"
         elif re.search(r"\b(bigger|larger|bada|badi|bade)\b(?:\s+(?:pack|packet|size|wala|wali|one))?", t):
@@ -441,6 +473,10 @@ class MessageUnderstanding:
         if re.search(r"\b(ek aur|one more|aur ek|another)\b", t) and u.types and u.intent in ("search", "add_to_cart"):
             u.intent, u.cart_op = "update_cart", "inc"
             return
+        if re.fullmatch(r"\s*(?:aur\s+)?(?:ek aur|one more|aur ek)(?:\s+(?:packet|pack|piece|bottle|de do|dedo|chahiye|"
+                        r"add kar do|daal do|please))*\s*\W*", t):
+            u.intent, u.cart_op, u.refers_to_previous = "update_cart", "inc", True   # "aur ek aur packet"
+            return
         if u.types and re.search(r"\b(mat (?:dalo|daalo|dal|daal|lo|chahiye)|nahi chahiye|na dalo|without|except|"
                                  r"leave out|skip)\b", t) and u.intent not in ("alternatives",):
             u.edit, u.intent = "drop", "add_to_cart"
@@ -457,6 +493,17 @@ class MessageUnderstanding:
                 u.swap, u.edit = [a[2], b[2]], "swap"
             elif re.search(r"\binstead of\b", between):
                 u.swap, u.edit = [b[2], a[2]], "swap"
+            elif len(spans) == 2 and re.fullmatch(r"\s*(?:nahi|nhi|not|na)\s*,?\s*", between) and re.search(
+                    r"\b(chahiye|chahiye tha|chaiye|lena tha|chahta|chahti|wanted|lo|le lo)\b", t[b[1]:]):
+                u.swap, u.edit = [a[2], b[2]], "swap"                  # "toor nahi moong chahiye tha"
+                u.intent = "add_to_cart" if u.intent in ("search", "cancel") else u.intent
+        if not spans and (m := re.fullmatch(r"\s*(?:nahi\s+|sorry\s+|actually\s+)?([a-z][a-z ]{1,30}?)\s+(?:ki jagah|ke badle|"
+                                            r"ke bajaye|ki bajaye)\s+([a-z][a-z ]{1,30}?)(?:\s+(?:wala|wali|wale))?"
+                                            r"(?:\s+(?:kar do|karo|kar dena|lo|le lo|de do|dedo|chahiye|dalo|daal do))?"
+                                            r"\s*\W*", t)):
+            u.swap, u.edit = [m.group(1).strip(), m.group(2).strip()], "swap_text"   # "brown ki jagah whole wheat kar do"
+            u.intent = "add_to_cart"
+            return
         if not u.types and re.search(r"\b(aur sasta|isse sasta|isse bhi sasta|cheaper|kuch sasta|kam daam|"
                                        r"sasta (?:wala|koi|option))\b", t):
             u.edit = "cheaper"
