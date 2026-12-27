@@ -26,14 +26,26 @@ const icon = (cat) => ICONS[cat] || ICONS.staples;
 
 function controller(root) {
   const S = { data: null, vocab: null, seq: Date.now(), pending: 0, price: {}, drawer: false, modal: null, menu: false, sugg: false,
-              suggIdx: -1, optimistic: {}, toastTimer: null, debounce: null, lastPage: null, send: null };
+              suggIdx: -1, optimistic: {}, toastTimer: null, debounce: null, lastPage: null, send: null, retryTimer: null };
 
   // ---------------------------------------------------------------- events to Python
   function send(type, payload = {}) {
     S.seq += 1;
     S.pending = S.seq;
     root.classList.add("qr-loading");
-    S.send("evt", { type, seq: S.seq, ...payload });
+    const evt = { type, seq: S.seq, ...payload };
+    S.send("evt", evt);
+    // An event sent while Streamlit is finishing a rerun can be dropped, which left the page waiting until the
+    // next click. Re-send it (same seq: Python ignores a seq it has already handled) until Python acknowledges.
+    clearTimeout(S.retryTimer);
+    const retry = (n) => {
+      S.retryTimer = setTimeout(() => {
+        if (S.pending !== evt.seq || n > 3) return;
+        S.send("evt", { ...evt, retry: n });
+        retry(n + 1);
+      }, 4000 * n);
+    };
+    retry(1);
   }
 
   // ---------------------------------------------------------------- static shell (rendered once)
@@ -514,6 +526,7 @@ function controller(root) {
       S.data = data;
       if (data.ack >= S.pending) {
         S.pending = 0;
+        clearTimeout(S.retryTimer);
         S.optimistic = {};
         root.classList.remove("qr-loading");
         $(".qr-main").classList.remove("qr-dim");
