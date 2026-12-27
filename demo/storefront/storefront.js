@@ -26,24 +26,38 @@ const icon = (cat) => ICONS[cat] || ICONS.staples;
 
 function controller(root) {
   const S = { data: null, vocab: null, seq: Date.now(), pending: 0, price: {}, drawer: false, modal: null, menu: false, sugg: false,
-              suggIdx: -1, optimistic: {}, toastTimer: null, debounce: null, lastPage: null, send: null, retryTimer: null };
+              suggIdx: -1, optimistic: {}, toastTimer: null, debounce: null, lastPage: null, send: null, retryTimer: null, queue: [], retries: 0 };
 
   // ---------------------------------------------------------------- events to Python
+  // Delivery to Python: Streamlit keeps only the latest value of a trigger per rerun, so an event sent while the
+  // previous one is still being handled can be overwritten (a lost click). So one event is in flight at a time;
+  // later ones wait in a queue (a newer cart_set for the same product, or a newer live search, replaces a queued
+  // one). The event in flight is re-sent if Python hasn't acknowledged it; Python ignores a seq it has already
+  // handled, so a re-send can never apply an action twice.
   function send(type, payload = {}) {
     S.seq += 1;
-    S.pending = S.seq;
-    root.classList.add("qr-loading");
     const evt = { type, seq: S.seq, ...payload };
-    S.send("evt", evt);
-    // An event sent while Streamlit is finishing a rerun can be dropped, which left the page waiting until the
-    // next click. Re-send it (same seq: Python ignores a seq it has already handled) until Python acknowledges.
+    root.classList.add("qr-loading");
+    if (S.pending) {
+      S.queue = S.queue.filter((e) => !(e.type === type && ((type === "cart_set" && e.pid === evt.pid) ||
+                                                            (type === "search" && e.live))));
+      S.queue.push(evt);
+      return;
+    }
+    transmit(evt);
+  }
+  function transmit(evt) {
+    S.pending = evt.seq;
+    if (window.__qrTestDrop > 0) window.__qrTestDrop -= 1;   // test hook: simulate a lost trigger (e2e only)
+    else S.send("evt", evt);
     clearTimeout(S.retryTimer);
     const retry = (n) => {
       S.retryTimer = setTimeout(() => {
-        if (S.pending !== evt.seq || n > 3) return;
+        if (S.pending !== evt.seq || n > 4) return;
+        S.retries += 1;
         S.send("evt", { ...evt, retry: n });
         retry(n + 1);
-      }, 4000 * n);
+      }, 3000 * n);
     };
     retry(1);
   }
@@ -524,7 +538,11 @@ function controller(root) {
       if (data.meta?.build) root.dataset.build = data.meta.build;
       if (data.vocab) S.vocab = data.vocab;
       S.data = data;
-      if (data.ack >= S.pending) {
+      root.dataset.retries = S.retries;
+      if (S.pending && data.ack >= S.pending && S.queue.length) {
+        clearTimeout(S.retryTimer);
+        transmit(S.queue.shift());                        // next queued event; keep the optimistic cart
+      } else if (data.ack >= S.pending) {
         S.pending = 0;
         clearTimeout(S.retryTimer);
         S.optimistic = {};

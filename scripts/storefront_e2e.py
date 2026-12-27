@@ -155,6 +155,31 @@ def main() -> int:
             btn.click()
         idle()
         check("cart: rapid clicks", cart_count() == 4)
+        # a click on another product while the first is still being handled: both must land (queued, not lost)
+        adds = pg.locator(".qr-page > .qr-grid .qr-add")
+        p2, p3 = adds.nth(0).get_attribute("data-pid"), adds.nth(1).get_attribute("data-pid")
+        adds.nth(0).click(); pg.locator(f'.qr-page > .qr-grid [data-act=add][data-pid="{p3}"]').click()
+        idle()
+        check("cart: two quick adds on different products both land", cart_count() == 6)
+        # a lost trigger: the event is re-sent and applied exactly once
+        pg.evaluate("window.__qrTestDrop = 1")
+        pg.locator(f'.qr-page > .qr-grid [data-act=inc][data-pid="{p2}"]').click()
+        idle(30)
+        check("cart: a dropped event is re-sent and applied once", cart_count() == 7
+              and int(pg.get_attribute(".qr-app", "data-retries") or 0) >= 1)
+        for pid in (p2, p2, p3):
+            pg.locator(f'.qr-page > .qr-grid [data-act=dec][data-pid="{pid}"]').click(); idle()
+        check("cart: back to 4", cart_count() == 4)
+        # three adds in the same tick: Streamlit keeps one trigger value per rerun, so without the client queue
+        # two of these were lost (measured: 1 of 3 landed)
+        added = pg.evaluate("""() => { const ids = []; for (let i = 0; i < 3; i++) {
+            const b = document.querySelector('.qr-page > .qr-grid .qr-add'); ids.push(b.dataset.pid); b.click(); }
+            return ids; }""")
+        idle()
+        check("cart: three adds in one tick all land", cart_count() == 7)
+        for pid in added:
+            pg.locator(f'.qr-page > .qr-grid [data-act=dec][data-pid="{pid}"]').click(); idle()
+        check("cart: and are removed again", cart_count() == 4)
 
         # product page with unit price, similar items
         pg.locator(".qr-page > .qr-grid .qr-card-title").nth(1).click(); idle()
