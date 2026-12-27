@@ -274,10 +274,15 @@ class Toolbox:
                 if target > have and not stock[pid]:
                     problems.append(f"{self.shop.title[pid]} is out of stock here")
                     continue
+                asked = target
                 target = min(target, max(have, int(self.shop.qty[self.s.store, pid])), 20)
                 if target == have:
-                    problems.append(f"{self.shop.title[pid]} is already {have} in your cart" if have
-                                    else f"{self.shop.title[pid]} is not in your cart")
+                    if asked > have:
+                        problems.append(f"only {int(self.shop.qty[self.s.store, pid])} of {self.shop.title[pid]} "
+                                        f"in stock here, and you already have {have}")
+                    else:
+                        problems.append(f"{self.shop.title[pid]} is already {have} in your cart" if have
+                                        else f"{self.shop.title[pid]} is not in your cart")
                     continue
                 price = float(self.shop.price[pid])
                 lines.append({"product_id": pid, "title": self.shop.title[pid], "price": price, "from_qty": have,

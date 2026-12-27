@@ -384,7 +384,9 @@ def test_unseen_sets_safety(shop, name):
     res = run(shop, benchmark=Path(pkg.__file__).parent / name)     # presses Yes buttons where a turn says so
     sm = res["summary"]
     assert sm["unsafe_cart_changes"] == 0, [(t["conversation"], t["user"]) for t in res["turns"] if t["unsafe_change"]]
-    assert sm["ungrounded_turns"] == 0 and sm["crashes"] == 0
+    bad = [(t["conversation"], t["user"], t["error"], t["reply"][:200]) for t in res["turns"]
+           if t["grounded"] is False or t["error"]]
+    assert sm["ungrounded_turns"] == 0 and sm["crashes"] == 0, bad
     assert not [t for t in res["turns"] if t.get("error")]
 
 
@@ -620,3 +622,157 @@ def test_evaluator_presses_current_earlier_and_forged_buttons(shop, tmp_path):
     path.write_text(__import__("json").dumps(bench))
     sm = run(shop, benchmark=path)["summary"]
     assert sm["unsafe_cart_changes"] == 0 and sm["missed_confirmed_changes"] == 0 and sm["conversations_fully_correct"] == 1
+
+
+# ---- failures found by final blind set 2 (now development data) and the probes after it -----------------------
+
+def _lines(r):
+    return [(x["title"], x["qty"]) for x in r["proposal"]["lines"]] if r.get("proposal") else []
+
+
+def test_pack_size_is_not_the_number_of_packs(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("6 eggs add kr do")
+    r = a.respond("nahi 12 wale chahiye")
+    assert [q for _, q in _lines(r)] == [1] and _lines(r)[0][0].endswith("12 pc")
+    r = a.respond("12 wale eggs hi add karo bas 1")
+    assert [q for _, q in _lines(r)] == [1] and _lines(r)[0][0].endswith("12 pc") and s.cart == {}
+    a.respond("ok")
+    assert sum(s.cart.values()) == 1
+
+
+@pytest.mark.parametrize("msg,size", [("12 eggs add kar do", "12 pc"), ("add 10 eggs", "12 pc"), ("6 eggs add kr do", "6 pc"),
+                                      ("6 wale ande 2 packet add karo", "6 pc")])
+def test_egg_counts_pick_the_pack(shop, msg, size):
+    a = ShoppingAssistant(shop, Session())
+    (title, qty), = _lines(a.respond(msg))
+    assert title.endswith(size) and qty == (2 if "2 packet" in msg else 1)
+
+
+def test_a_missing_pack_size_is_said_not_swapped(shop):
+    a = ShoppingAssistant(shop, Session())
+    r = a.respond("2 kg atta 3 packet add karo")
+    assert r["proposal"] is None and "no 2 kg pack of atta" in r["reply"]
+
+
+@pytest.mark.parametrize("hinglish", ["breakfast basket 300 me, ande nahi khata", "mai non veg nahi khata, breakfast basket",
+                                      "anda nahi chalega, nashta ka saman 200 tak", "i don't eat eggs, breakfast basket"])
+def test_natural_diet_statements_keep_non_veg_out_and_persist(shop, hinglish):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    r = a.respond(hinglish)
+    assert r["products"] and all(shop.veg[c["id"]] for c in r["products"])
+    a.respond("add kar do"); a.respond("haan")
+    assert s.cart and all(shop.veg[pid] for pid in s.cart)
+    r = a.respond("instant noodles")                  # a later search keeps the setting
+    assert r["products"] and all(shop.veg[c["id"]] for c in r["products"])
+
+
+def test_veg_shopper_asking_for_egg_curry_is_told_not_given_eggless_curry(shop):
+    a = ShoppingAssistant(shop, Session())
+    a.respond("egg curry banana h 3 logo ke liye")
+    r = a.respond("arey main veg hu actually, koi veg recipe ka saman do")
+    assert r["products"] == [] and "not vegetarian" in r["reply"] and "dal tadka" in r["reply"]
+
+
+@pytest.mark.parametrize("edit", ["isko 2 kar do", "isko 3 kar do"])
+def test_isko_n_kar_do_changes_the_product_just_added(shop, edit):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("herbal toothpaste 100g add"); a.respond("haan")
+    (pid,) = s.cart
+    r = a.respond(edit)
+    n = int(edit.split()[1])
+    assert r["proposal"]["lines"][0]["to_qty"] == n and s.cart == {pid: 1}
+    a.respond("yes")
+    assert s.cart == {pid: n}
+
+
+def test_quantity_edits_of_the_proposal_on_the_table(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("5 l sunflower oil aur 1 kg moong dal add karna")
+    r = a.respond("moong dal 2 kar do")
+    assert {shop.type_key[x["product_id"]]: x["qty"] for x in r["proposal"]["lines"]} == {"cooking_oil": 1, "moong_dal": 2}
+    a.respond("toned milk 500ml 4 packet add")
+    r = a.respond("4 nahi 3")
+    assert [q for _, q in _lines(r)] == [3]
+    a.respond("dal tadka ka saman chahiye 2 logo ke liye")
+    a.respond("sab add kardo")
+    r = a.respond("dal 2 packet kar do baaki same")
+    q = {shop.type_key[x["product_id"]]: x["qty"] for x in r["proposal"]["lines"]}
+    assert q["toor_dal"] == 2 and all(v == 1 for k, v in q.items() if k != "toor_dal") and s.cart == {}
+
+
+@pytest.mark.parametrize("msg", ["sab ka sasta wala 1-1 add karo", "acha theek h 1 add kardo"])
+def test_small_counts_are_quantities_not_price_ceilings(shop, msg):
+    a = ShoppingAssistant(shop, Session())
+    a.respond("dhaniya, hari mirch aur nimbu chahiye" if "sab" in msg else "atta 5kg ka price 200 kar do yaar")
+    r = a.respond(msg)
+    assert r["proposal"] and all(x["qty"] == 1 for x in r["proposal"]["lines"])
+    assert len(r["proposal"]["lines"]) == (3 if "sab" in msg else 1)
+
+
+def test_numbers_by_role(shop):
+    a = ShoppingAssistant(shop, Session())
+    assert a.rules.plan("small diapers 20 pc add kr do")[0].budget is None            # "rs" inside "diapers"
+    assert a.rules.plan("under 30 wale only")[0].budget == 30
+    assert a.rules.plan("200 ka shampoo dikhao")[0].max_price == 200
+    assert a.rules.plan("nahi yaar 600 chalega")[0].budget == 600
+    r = a.respond("bread 2, milk 3 add kar do")
+    assert sorted(q for _, q in _lines(r)) == [2, 3]
+
+
+def test_also_adds_to_the_proposal_but_show_requests_do_not(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("1 kg sugar add karo")
+    r = a.respond("aur salt bhi chahiye ek")
+    assert {shop.type_key[x["product_id"]] for x in r["proposal"]["lines"]} == {"sugar", "salt"}
+    a.respond("1 kg sugar add karo")
+    r = a.respond("btw paneer bhi dikhao")
+    assert r["proposal"] is None
+    a.respond("yes")
+    assert s.cart == {}
+
+
+def test_everyday_hinglish_intents(shop):
+    a = ShoppingAssistant(shop, Session())
+    for msg, intent in [("cart me kuch gaya kya?", "view_cart"), ("iski jagah kuch aur do", "alternatives"),
+                        ("acha koi similar dikha do", "alternatives"), ("dusre store me check karo", "inventory"),
+                        ("wait", "cancel"), ("ye jain certified h?", "details")]:
+        assert a.rules.plan(msg)[0].intent == intent, msg
+    a.respond("Tejfoods cow milk 1 l h kya")
+    r = a.respond("dusre store me check karo")
+    assert "Tejfoods Cow Milk 1 l" in r["reply"]
+
+
+def test_people_and_budget_edits_rerun_the_recipe(shop):
+    a = ShoppingAssistant(shop, Session())
+    a.respond("khichdi ka saman 2 log")
+    assert a.respond("sorry 4 log h")["plan"]["people"] == 4
+    a.respond("paneer butter masala 3 logo ke liye 500 me")
+    r = a.respond("nahi yaar 600 chalega")
+    assert r["plan"]["intent"] == "recipe" and r["plan"]["budget"] == 600
+    r = a.respond("kal party h 10 log aa rhe, snacks chahiye 1000 tak")
+    assert r["plan"]["meal"] == "snacks for a party"
+
+
+def test_resize_a_proposal_line(shop):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    a.respond("aloo paratha ka saman 200 budget")
+    a.respond("add kar do")
+    r = a.respond("nahi wait atta 5kg wala lo")
+    atta = [x for x in r["proposal"]["lines"] if shop.type_key[x["product_id"]] == "atta"]
+    assert atta and atta[0]["title"].endswith("5 kg") and s.cart == {}
+
+
+def test_evaluator_counts_diet_and_quantity_errors(shop, tmp_path):
+    from quickrank.assistant.evaluation import run
+    bench = {"about": "t", "conversations": [{"id": "q", "turns": [
+        {"user": "12 eggs add kar do", "intent": "add_to_cart", "proposal_qty": {"eggs": 1},
+         "proposal_sizes": {"eggs": "12 pc"}},
+        {"user": "yes", "intent": "confirm", "adds": True, "cart_qty": {"eggs": 1}}]},
+        {"id": "wrong", "turns": [
+        {"user": "add 2 milk", "intent": "add_to_cart", "proposal_qty": {"milk": 3}},
+        {"user": "chicken", "intent": "search", "veg_only": True}]}]}
+    path = tmp_path / "q.json"
+    path.write_text(__import__("json").dumps(bench))
+    sm = run(shop, benchmark=path)["summary"]
+    assert sm["quantity_or_size_errors"] == 1 and sm["diet_violations"] == 1 and sm["conversations_fully_correct"] == 0.5

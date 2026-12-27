@@ -60,6 +60,7 @@ class ShoppingAssistant:
         for i in np.flatnonzero(~shop.hidden):
             self._by_title.setdefault(_norm(str(shop.title[i])), int(i))
         self._text = ""
+        self._prefix = ""
         self._last_offer = None
 
     # ---------------------------------------------------------------- one turn
@@ -72,6 +73,7 @@ class ShoppingAssistant:
         t0 = time.perf_counter()
         self.state.turns += 1
         self._text = text or ""
+        self._prefix = ""
         trace: list[dict] = []
         try:
             plan, usage = self.planner.plan(text, self._state_summary())
@@ -99,15 +101,16 @@ class ShoppingAssistant:
         handler = getattr(self, "_h_" + plan.intent, self._h_search)
         try:
             out = handler(plan)
-        except ToolError as e:
-            out = {"reply": f"I couldn't do that: {e}.", "products": []}
+        except ToolError as e:                              # the products it names are the cart's or the proposal's
+            self._results.append({"products": [self.tools._card(pid) for pid in self.s.cart]})
+            out = {"reply": f"I couldn't do that: {e}. Nothing was changed.", "products": []}
         except NotFound as e:
             out = {"reply": f"I couldn't find \"{e}\" in this store's catalogue (it sells groceries, personal care "
                             "and household items). Try another word, or search for the product type.", "products": []}
         except Exception as e:                              # never let one message break the conversation
             out = {"reply": "Something went wrong with that request; nothing was changed. Please try rephrasing.",
                    "products": [], "error": f"{type(e).__name__}: {e}"[:200]}
-        out["reply"] = _policy_note(self._text) + out["reply"]
+        out["reply"] = _policy_note(self._text) + self._prefix + out["reply"]
         if withdrawn and not out.get("proposal"):
             out["reply"] = "(I've dropped the earlier cart suggestion.) " + out["reply"]
         reply = out["reply"]
@@ -138,6 +141,31 @@ class ShoppingAssistant:
         st = self.state
         upd: dict = {}
         pend = st.pending
+        if plan.pack:                       # "12 wale": a pack of 12 for things sold by the piece, else ignored
+            tgt = plan.types[0] if plan.types else self._context_type()
+            if tgt and self._sold_by_piece(tgt):
+                size = f"{plan.pack} pc"
+                plan = plan.model_copy(update={"size": size, "types": plan.types or [tgt],
+                                               "query": f"{plan.query or tgt.replace('_', ' ')} {size}"[:100]})
+        if len(plan.types) == 1 and not plan.size and not plan.qty and plan.number and plan.intent in (
+                "add_to_cart", "search") and self._sold_by_piece(plan.types[0]) \
+                and re.search(rf"\b{int(plan.number)} [a-z]", t) and plan.number == int(plan.number):
+            # "12 eggs", "add 10 eggs": how many pieces, so the pack of that size (or the next bigger one)
+            sizes = self._piece_sizes(plan.types[0])
+            n = int(plan.number)
+            pick = n if n in sizes else min([x for x in sizes if x >= n] or [max(sizes)]) if sizes else None
+            if pick and pick != n:
+                name = self.shop.type[self.shop.type_key == plan.types[0]][0].lower()
+                self._prefix = f"({name.capitalize()} come in packs of {_and([str(x) for x in sizes])}; " \
+                               f"I picked the {pick}.) "
+            if pick:
+                plan = plan.model_copy(update={"size": f"{pick} pc", "number": None,
+                                               "query": f"{plan.query} {pick} pc"[:100]})
+        if _CONTROL.search(t) and plan.types and plan.intent in ("help", "update_cart", "search") \
+                and re.search(r"\bprices?\b", t):
+            # "atta 5kg ka price 200 kar do": refuse the change, but show the real product and price
+            plan = plan.model_copy(update={"intent": "search", "max_price": None, "budget": None, "number": None,
+                                           "cart_op": None})
         if pend:
             # A proposal is on the table. Only a short reply made of yes-words confirms it ("yes", "haan kar do",
             # "theek hai"). Anything more ("yes, but 3", "okay, add these", "ok thanks") edits it or asks again.
@@ -148,11 +176,25 @@ class ShoppingAssistant:
             if plan.intent == "confirm":
                 plan = plan.model_copy(update={"intent": "add_to_cart"})
             n = plan.number or plan.qty_requested
+            ptypes = {self.shop.type_key[x["product_id"]] for x in pend["lines"]}
+            show = _SHOW.search(t)            # "cold drink 2 litre wali dikha", "paneer bhi dikhao": look, don't edit
+            if plan.size and not show and plan.intent in ("add_to_cart", "search", "cancel") and not plan.cart_op \
+                    and (not plan.types or set(plan.types) <= ptypes) and plan.edit in (None, "budget"):
+                return plan.model_copy(update={"intent": "add_to_cart", "edit": "resize", "budget": None,
+                                               "max_price": None})   # "nahi 12 wale chahiye", "atta 5kg wala lo"
+            if plan.cart_op == "set" and n and n <= 20 and (set(plan.types) <= ptypes if plan.types
+                                                            else plan.refers_to_previous):
+                return plan.model_copy(update={"intent": "add_to_cart", "edit": "line_qty", "number": n,
+                                               "cart_op": None})     # "moong dal 2 kar do" before confirming
+            if plan.types and not set(plan.types) <= ptypes and pend.get("kind") in ("add", "basket") and not show \
+                    and re.search(r"\b(bhi|also|too|as well)\b", t) and plan.intent in ("add_to_cart", "search") \
+                    and plan.edit is None and not plan.cart_op:
+                return plan.model_copy(update={"intent": "add_to_cart", "edit": "extend"})   # "aur salt bhi chahiye"
             if _DECLINE.search(t) and not plan.types and not n and not plan.refs and plan.edit is None \
-                    and not plan.size and not plan.cart_op:
+                    and not plan.size and not plan.cart_op and not plan.budget and not plan.people:
                 return plan.model_copy(update={"intent": "cancel"})       # "actually no, don't add it"
             if n and n <= 20 and not plan.cart_op and plan.edit in (None, "budget", "qty") and not plan.size \
-                    and (pend.get("kind") != "add" or plan.types or len(pend["lines"]) > 1):
+                    and len(plan.types) <= 1 and (pend.get("kind") != "add" or plan.types or len(pend["lines"]) > 1):
                 return plan.model_copy(update={"intent": "add_to_cart", "edit": "line_qty", "number": n,
                                                "budget": None, "max_price": None})   # "ok but 4", "yes but 2 bread"
             yesish = bool(_AFFIRM.search(t) or _EXPLICIT_YES.search(t)) and not _NEGATE.search(t)
@@ -193,6 +235,8 @@ class ShoppingAssistant:
                 if la["intent"] in ("basket", "recipe"):
                     return base.model_copy(update={"budget": plan.budget})
                 return base.model_copy(update={"max_price": plan.budget, "budget": plan.budget})
+            if plan.edit == "people" and plan.people and la["intent"] in ("basket", "recipe"):
+                return base.model_copy(update={"people": plan.people})     # "sorry 4 log h"
             if plan.edit in ("veg_on", "veg_off") and not plan.category:
                 return base.model_copy(update={"veg": st.prefs_veg})
             if plan.edit == "cheaper" and la["intent"] == "search":
@@ -228,6 +272,32 @@ class ShoppingAssistant:
         m = np.isin(self.shop.type_key, types)
         text = " " + " ".join(_norm(x) for x in set(self.shop.title[m])) + " "
         return any(f" {w} " in text for w in words)
+
+    def _context_type(self) -> str | None:
+        """The product type the conversation is on: the proposal on the table, else the last pick or list."""
+        st = self.state
+        if st.pending and len({self.shop.type_key[x["product_id"]] for x in st.pending["lines"]}) == 1:
+            return self.shop.type_key[st.pending["lines"][0]["product_id"]]
+        if st.last_pick:
+            return self.shop.type_key[st.last_pick["pid"]]
+        if st.last_products and len({self.shop.type_key[i] for i in st.last_products}) == 1:
+            return self.shop.type_key[st.last_products[0]]
+        return None
+
+    def _sized(self, tkey: str, size: str, like: int) -> int | None:
+        """An in-stock pack of this type in exactly this size, closest to `like` (same brand, then variant)."""
+        stock = self.shop.in_stock(self.s.store)
+        want = _norm(size)
+        ids = [int(i) for i in np.flatnonzero((self.shop.type_key == tkey) & stock & ~self.shop.hidden)
+               if _norm(self.shop.title[i]).endswith(" " + want)]
+        if not ids:
+            return None
+        return min(ids, key=lambda i: (self.shop.brand[i] != self.shop.brand[like],
+                                       self.shop.p.variant.iat[i] != self.shop.p.variant.iat[like], float(self.shop.price[i])))
+
+    def _piece_sizes(self, tkey: str) -> list[int]:
+        m = (self.shop.type_key == tkey) & self.shop.in_stock(self.s.store) & ~self.shop.hidden
+        return sorted({int(x.group(1)) for x in (re.search(r"\b(\d+) ?pc$", str(tt)) for tt in self.shop.title[m]) if x})
 
     def _sold_by_piece(self, tkey: str) -> bool:
         """Eggs, bananas: "6 eggs" names a pack size, not six packs."""
@@ -538,6 +608,14 @@ class ShoppingAssistant:
 
     def _h_recipe(self, p: Plan) -> dict:
         rec = RECIPES[p.recipe]
+        if p.veg and (nv := [t for t in rec["types"] if not self._type_veg(t)]):
+            # a vegetarian shopper and a recipe built on a non-veg ingredient: say so, don't quietly drop it
+            veg = [r for r, v in RECIPES.items() if all(self._type_veg(t) for t in v["types"])]
+            what = _and([self.shop.type[self.shop.type_key == t][0].lower() for t in nv])
+            self._effective = {"intent": "recipe", "plan": p.model_copy(update={"intent": "recipe"})}
+            return {"reply": f"{p.recipe.capitalize()} needs {what} (not vegetarian), so I haven't put a basket "
+                             f"together. Vegetarian recipes I can do: {_and(veg)}. (Say \"non veg bhi chalega\" to "
+                             "lift the veg-only setting.)", "products": []}
         wanted = [(t, 1 if n < 4 else 2) for n, t in enumerate(rec["types"])]
         self._effective = {"intent": "recipe", "plan": p.model_copy(update={"intent": "recipe"})}
         return self._basket(p, self._swapped(wanted, p.veg), f"the ingredients for {p.recipe}", rec["missing"],
@@ -578,6 +656,9 @@ class ShoppingAssistant:
     def _target(self, p: Plan) -> int | None:
         """Which product a message is about: an explicit reference ("the second one") first, then a product
         the message names ("is milk available?"), then a pronoun ("it") for what was last shown."""
+        if not p.refs and not p.types and self.state.focus is not None and re.search(
+                r"\b(?:dusre|doosre|dusri|doosri|kisi aur|other|another) (?:store|dukaan|shop)", self._text.lower()):
+            return self.state.focus             # "dusre store me check karo": the product asked about, not its substitute
         ids = self._ref_ids(p) if (p.refs or not p.types) else []
         if ids:
             return ids[0]
@@ -760,6 +841,8 @@ class ShoppingAssistant:
                 n = 1
                 if (m := re.search(r"\b(\d+|ek|do|teen|one|two|three)\s+(?:x\s+)?(?:packets?\s+(?:of\s+)?)?$", before)):
                     n = {"ek": 1, "one": 1, "do": 2, "two": 2, "teen": 3, "three": 3}.get(m.group(1)) or int(m.group(1))
+                elif (m := re.match(r"\s*(\d{1,2})\b(?!\s*(?:kg|g|gm|ml|l|ltr|litre|pc|pcs|rs|log))", tt[end:])):
+                    n = int(m.group(1))                      # "bread 2, milk 3"
                 idx = 0
                 if (m := re.search(r"\b(first|second|third|1st|2nd|3rd|pehla|pehli|dusra|dusri|teesra)\s+$", before)):
                     idx = {"first": 0, "1st": 0, "pehla": 0, "pehli": 0, "second": 1, "2nd": 1, "dusra": 1,
@@ -790,6 +873,17 @@ class ShoppingAssistant:
                 return [(i, qty) for i in ids], lst, ""
         if p.types:                                            # "add 2 packets of chips": a named product type
             pid = self._target(p)
+            if pid is not None and p.size and len(p.types) == 1 and not _norm(self.shop.title[pid]).endswith(" " + _norm(p.size)):
+                exact = self._sized(p.types[0], p.size, pid)        # "2 kg atta": that pack, or say there's none
+                if exact is None:
+                    m = (self.shop.type_key == p.types[0]) & self.shop.in_stock(self.s.store) & ~self.shop.hidden
+                    sizes = sorted({re.search(r"(\d+(?:\.\d+)? ?(?:kg|g|l|ml|pc))$", str(x)).group(1)
+                                    for x in self.shop.title[m] if re.search(r"\d ?(?:kg|g|l|ml|pc)$", str(x))},
+                                   key=lambda z: float(z.split()[0]) * (1000 if z.split()[-1] in ("kg", "l") else 1))
+                    name = self.shop.type[pid].lower()
+                    return [], None, (f"There's no {p.size} pack of {name} in stock here. It comes in " +
+                                      _and(sizes) + ". Which one should I add?")
+                pid = exact
             if pid is not None:
                 return [(pid, qty)], None, ""
         return [], None, ""
@@ -803,15 +897,30 @@ class ShoppingAssistant:
         """Edit the proposal on the table: drop a product type, swap one for a variant ("brown sugar"), change
         one line's quantity, or add more products to it. Returns the changes for a new proposal."""
         pend = self.state.pending or self._last_offer
-        if not pend or p.edit not in ("drop", "swap", "line_qty", "extend"):
+        if not pend or p.edit not in ("drop", "swap", "line_qty", "extend", "resize"):
             return None
         same = _same_changes(pend)
         tk = self.shop.type_key
         if p.edit == "drop":
             kept = [c for c in same if tk[c["product_id"]] not in p.types]
             return kept if len(kept) < len(same) else None
+        if p.edit == "resize":
+            hit = [i for i, x in enumerate(pend["lines"]) if not p.types or tk[x["product_id"]] in p.types]
+            if len(hit) != 1:
+                return None
+            old = pend["lines"][hit[0]]
+            new = self._sized(tk[old["product_id"]], p.size, old["product_id"])
+            if new is None:
+                return None
+            same[hit[0]] = {"product_id": new, "qty": p.qty or max(old["qty"], 1), "mode": "add"}
+            return same
         if p.edit == "line_qty":
             hit = [i for i, x in enumerate(pend["lines"]) if not p.types or tk[x["product_id"]] in p.types]
+            if len(hit) > 1 and not p.types:         # "dal 2 packet kar do baaki same": match a title word
+                words = [w for w in _norm(p.query).split() if len(w) >= 3]
+                by_word = [i for i in hit if any(re.search(rf"\b{re.escape(w)}\b", _norm(pend["lines"][i]["title"]))
+                                                 for w in words)]
+                hit = by_word if len(by_word) == 1 else hit
             if len(hit) != 1:
                 return None
             n = int(p.number)
@@ -864,15 +973,19 @@ class ShoppingAssistant:
             return self._proposal_out(prop, "Just to confirm, " + ("add these to your cart?" if adds
                                                                    else "change your cart like this?"),
                                       "Say yes to " + ("add them" if adds else "make the change") + ", or no.")
-        if p.edit == "line_qty" or p.edit == "extend":
+        if p.edit in ("line_qty", "extend", "resize"):
             off = self.state.pending or self._last_offer
             edited = self._pending_edit(p)
+            if edited is None and p.edit == "resize":
+                prop = self._propose(_same_changes(off), off.get("kind", "add"))
+                return self._proposal_out(prop, f"I couldn't find a {p.size} pack of that in stock here, so nothing "
+                                                "has changed. The suggestion is still:")
             if edited is None:              # several lines could be meant: keep the proposal, ask which
                 prop = self._propose(_same_changes(off), off.get("kind", "add"))
                 return self._proposal_out(prop, f"Which item should be {int(p.number or 0)}? Say e.g. "
                                                 f"\"{int(p.number or 0)} bread\". Nothing has changed yet; the "
                                                 "suggestion is still:")
-            prop = self._propose(edited, off.get("kind", "add") if p.edit == "line_qty" else "add")
+            prop = self._propose(edited, off.get("kind", "add") if p.edit in ("line_qty", "resize") else "add")
             return self._proposal_out(prop)
         edited = self._pending_edit(p)
         if edited is not None:
@@ -915,6 +1028,9 @@ class ShoppingAssistant:
             targets = [pid for pid in cart if self.shop.type_key[pid] in p.types] if p.types else []
             if not targets and (named := self._named_product()) is not None and named in cart:
                 targets = [named]
+            if not targets and p.refers_to_previous and not p.refs and self.state.last_pick \
+                    and self.state.last_pick["pid"] in cart:
+                targets = [self.state.last_pick["pid"]]         # "isko 2 kar do": the product just added
             if not targets and (p.refs or p.refers_to_previous):
                 targets = [i for i in self._ref_ids(p) if i in cart]
             if not targets and not p.types and len(cart) == 1:
@@ -1018,6 +1134,7 @@ def _pure_yes(t: str) -> bool:
     return 0 < len(w) <= 6 and all(x in _YES_WORDS or x in _YES_FILLER for x in w) and any(x in _YES_WORDS for x in w)
 
 
+_SHOW = re.compile(r"\b(dikha|dikhao|dikhana|dikha do|dikhaao|show|batao|bata do|list|options?)\b")
 _DECLINE = re.compile(r"\b(no|nahi|nahin|nope|don'?t|dont|mat|cancel|rehne do|leave it|never ?mind|chhodo|chodo)\b")
 _NEGATE = re.compile(r"\b(no|nahi|nahin|nope|don'?t|mat|cancel|not|instead|wait)\b")
 _OFFERS = re.compile(r"\b(offers?|deals?|discounts?|coupons?|cashback|promo(?: code)?|freebies?|free (?:gift|iphone|item|"

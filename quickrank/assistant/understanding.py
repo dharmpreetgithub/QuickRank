@@ -26,13 +26,15 @@ _NUMWORD = r"(\d+|" + "|".join(sorted(map(re.escape, _NUM), key=len, reverse=Tru
 
 _BUDGET = [
     re.compile(r"(?:under|below|less than|within|upto|up to|max(?:imum)?|budget(?: of)?|not more than|<)\s*"
-               r"(?:₹|rs\.?|inr|rupees?)?\s*(\d[\d,]*)"),
-    re.compile(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*)\s*(?:tak|ke andar|se kam|budget|max|or less)"),
-    re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:tak|ke andar|ke under|se kam)"),
-    re.compile(r"(\d[\d,]*)\s*(?:₹|rs\.?|rupees?)?\s*(?:ka |ki )?budget"),
+               r"(?:₹|\brs\.?|inr|rupees?)?\s*(\d[\d,]*)"),
+    re.compile(r"(?:₹|\brs\.?|inr)\s*(\d[\d,]*)\s*(?:tak|ke andar|se kam|budget|max|or less)"),
+    re.compile(r"(\d[\d,]*)\s*(?:₹|\brs\.?|rupees?)?\s*(?:tak|ke andar|ke under|se kam)"),
+    re.compile(r"(\d[\d,]*)\s*(?:₹|\brs\.?|rupees?)?\s*(?:ka |ki )?budget"),
     re.compile(r"(\d[\d,]*)\s*(?:rs\.?|rupees?|₹)(?=[\s,.]|$)"),
     re.compile(r"(\d[\d,]*)\s*(?:rs\.?\s*)?(?:me|mein|main|max|maximum)\b"),
-    re.compile(r"(?:₹|rs\.?)\s*(\d[\d,]*)"),
+    re.compile(r"\b(\d{2,4})\s*(?:rs\s*)?(?:ka|ki|ke) (?!(?:kg|g|ml|l|pc|pack|packet)\b)(?=[a-z])"),
+    re.compile(r"(\d[\d,]{1,})\s*(?:rs\s*)?(?:tak\s+)?(?:chalega|chalegi|chal jayega|is fine|is ok|ok hai|theek hai)\b"),
+    re.compile(r"(?:₹|\brs\.?)\s*(\d[\d,]*)"),
 ]
 _PEOPLE = re.compile(r"(?:family of|for|feeds?)\s+" + _NUMWORD + r"(?:\s+(?:people|persons|members|of us|log|adults))?"
                      r"|" + _NUMWORD + r"\s+(?:people|persons|members|log|logon|logo|ppl|pax|adults|jan)\b")
@@ -108,6 +110,7 @@ class Understanding:
     qty: int | None = None                # capped at 20 per item
     qty_requested: int | None = None      # what the shopper actually asked for
     size: str | None = None               # pack size, e.g. "5 kg", passed on to the search engine
+    pack: int | None = None               # "12 wale": a count that names the pack (12 eggs), not how many packs
     k: int | None = None
     sort: str = "relevance"
     types: list[str] = field(default_factory=list)
@@ -146,6 +149,27 @@ def _plausible_typo(word: str, fix: str) -> bool:
     return bool(fix) and word[0] == fix[0] and _edits(word, fix) <= (1 if len(word) <= 5 else 2)
 
 
+_EAT = r"(?:kha(?:ta|ti|te|aata|aati|aate|ate|ati)?|khaya|eat|chalega|chalegi|chalenge|lete|leta|leti)"
+_DIET_RULES = [
+    # standing dietary statements in everyday Hinglish/English, rewritten to the phrases parsed below
+    (re.compile(r"\bnon[- ]?veg(?:etarian)?\s+(?:food\s+)?(?:nahi|nhi|nahin|mat|na|not)\s*(?:" + _EAT + r")?\b"
+                r"|\b(?:no|without|bina)\s+non[- ]?veg\b"
+                r"|\b(?:main|mai|mein|hum|ham|we|i|i am|i'?m|im)\s+(?:to\s+)?(?:pure\s+|strict\s+)?"
+                r"(?:veg|vegetarian|shakahari)\b(?:\s+(?:hu|hoon|hun|hain|hai|h|hu actually))?"
+                r"|\b(?:i\s+)?(?:don'?t|do not|dont)\s+eat\s+(?:meat|non[- ]?veg|chicken|fish|mutton)\b"
+                r"|\b(?:meat|chicken|fish|mutton|maans|machli|murga)\s+(?:nahi|nhi|nahin|mat|na)\s+" + _EAT + r"\b"),
+     " veg only "),
+    (re.compile(r"\b(?:ande?y?|eggs?|anda)\s+(?:nahi|nhi|nahin|na|mat)\s+" + _EAT + r"\b"
+                r"|\b(?:i\s+)?(?:don'?t|do not|dont)\s+eat\s+eggs?\b|\begg\s*free\b"), " eggless "),
+]
+
+
+def _diet_words(t: str) -> str:
+    for rx, rep in _DIET_RULES:
+        t = rx.sub(rep, t)
+    return t
+
+
 def _n(s: str) -> int:
     return int(s) if s.isdigit() else _NUM[s]
 
@@ -160,6 +184,8 @@ class MessageUnderstanding:
                     self.type_words[ph] = tkey
                     if not ph.endswith("s"):
                         self.type_words[ph + "s"] = tkey
+                    elif " " in ph and not ph.endswith("ss"):
+                        self.type_words.setdefault(ph[:-1], tkey)       # "garbage bag"
         # variant words that belong to exactly one type ("sunflower" -> cooking oil, "basmati" -> rice)
         owners: dict[str, set] = {}
         for specs in CATALOG_SPEC.values():
@@ -183,8 +209,12 @@ class MessageUnderstanding:
         t = re.sub(r"(\d)\s*(?:kilo|kgs|kilogram)\b", r"\1 kg", t)
         t = re.sub(r"\b(kr|kro)\b", lambda m: {"kr": "kar", "kro": "karo"}[m.group(1)], t)    # chat shorthand
         t = re.sub(r"(\d)\s*(kg|gm|gms|g|ml|ltr|litre|liter|l|pcs|pc)\b", r"\1 \2", t)   # "1l" -> "1 l"
+        t = re.sub(r"\b(kardo|krdo|kar dijiye|kar dena)\b", "kar do", t)
         t = re.sub(r"\bparty (?:ke |ki |wale )?snacks?\b|\bsnacks? (?:for|ke liye) (?:a )?party\b",
                    "snacks for a party", t)
+        if re.search(r"\bparty\b", t) and re.search(r"\b(snacks?|munchies|namkeen)\b", t) and "snacks for a party" not in t:
+            t += " snacks for a party "      # "kal party h, snacks chahiye"
+        t = _diet_words(t)
         u = Understanding(intent="search", text=raw)
 
         for name, rx in _INTENT_RULES:
@@ -222,6 +252,8 @@ class MessageUnderstanding:
         if u.intent == "recipe" and not u.recipe:
             u.intent = "search"                      # "ingredients for X" with an unknown X: just search X
 
+        each = bool(re.search(r"\b(\d{1,2}|ek)\s*-\s*\1\b|\bek ek\b", t))    # "1-1", "ek ek": one of each
+        t = self._counts(t, u)
         for rx in _BUDGET:
             m = rx.search(t)
             if m:
@@ -294,6 +326,7 @@ class MessageUnderstanding:
                 u.query = f"{u.query} {u.size}"
         if u.budget and u.intent not in ("basket", "recipe"):
             u.max_price = u.budget                     # a budget on a plain search is a price ceiling per item
+        self._intent_fixes(t, u, each, addverb)
         self._dialogue_cues(t, u, refword, addverb)
         if not u.types and u.intent in ("search", "recommend", "compare"):
             for w in sorted(_CATEGORY_WORDS, key=len, reverse=True):
@@ -301,6 +334,61 @@ class MessageUnderstanding:
                     u.category = _CATEGORY_WORDS[w]
                     break
         return u
+
+    @staticmethod
+    def _intent_fixes(t: str, u: Understanding, each: bool, addverb: bool) -> None:
+        """Everyday phrasings that the intent rules above miss."""
+        if u.intent == "search" and u.types and each:
+            u.intent = "add_to_cart"                 # "detergent, dishwash, garbage bag - sab ek ek"
+        if u.intent == "cancel" and (u.pack or u.size or (u.types and re.search(r"\b(lo|le lo|chahiye|wala|wali)\b", t))):
+            u.intent = "add_to_cart"                 # "nahi 12 wale chahiye", "nahi wait atta 5kg wala lo"
+        if u.intent == "search" and re.search(r"\bcart (?:me|mein|main) (?:kya|kuch)\b|\b(?:kuch )?gaya kya\b|"
+                                              r"\bwhat'?s in (?:my|the) cart\b|\bcart check\b", t):
+            u.intent = "view_cart"
+        if u.intent == "search" and not u.types and re.search(
+                r"\b(?:iski|iske|uski|uske|is ki|is ke) (?:jagah|badle)\b|\bkuch aur (?:do|dikhao|dikha do|batao)\b|"
+                r"\b(?:koi )?similar\b|\biske jaisa\b|\baisa hi koi\b|\bsomething else\b",
+                t):
+            u.intent = "alternatives"
+        if u.intent == "search" and re.search(r"\b(?:dusre|doosre|dusri|doosri|kisi aur|other|another) "
+                                              r"(?:store|dukaan|shop)s?\b", t):
+            u.intent = "inventory"
+        if u.intent == "search" and re.fullmatch(r"\s*(?:wait|ruko|ruk|ek (?:min|minute|sec)|hold on|hmm+|one sec)\W*", t):
+            u.intent = "cancel"
+        if u.intent == "search" and u.unsupported and re.search(r"\b(ye|yeh|ya|this|it|isme|iska|iski|ye wala)\b", t):
+            u.intent = "details"                     # "ye jain certified h?"
+        if u.intent == "search" and not u.types and addverb and u.qty and not u.refs:
+            u.intent, u.refers_to_previous = "add_to_cart", True    # "theek h 1 add kar do": the one just shown
+        if u.intent == "search" and not u.types and addverb and re.search(r"\bsab\b|\bsabhi\b|\beverything\b", t):
+            u.intent, u.refs = "add_to_cart", [-99]   # "sab add kar do": everything just shown
+
+    @staticmethod
+    def _counts(t: str, u: Understanding) -> str:
+        """Numbers that are counts, read before budgets so "1-1" or "bas 1" is never a price:
+        "1-1" / "ek ek" (one of each), "bas 1" (just one), "4 nahi 3" (a correction: 3), "1 add kar do",
+        and "12 wale" (a pack of 12, not 12 packs). The matched words are removed from what's parsed next."""
+        unit = r"(?!\s*(?:kg|g|gm|gms|ml|l|ltr|pc|pcs|rs|₹|rupees?|log|logo|logon|people|%))"
+        num = r"(\d{1,2}|ek|do|teen|char|chaar|paanch|one|two|three)"
+        pats = [(r"\b" + num + r"\s*-\s*\1\b" + unit, 1), (r"\b(ek) ek\b", 1),
+                (r"\b(?:bas|sirf|only|just)\s+" + num + r"\b" + unit + r"(?:\s+(?:hi|packet|pack|chahiye))?", 1),
+                (r"\b\d{1,2}\s+(?:nahi|nhi|not|na)\s*,?\s+" + num + r"\b" + unit, 1),
+                (r"\b" + num + r"\s+(?:add|daal|dal|daalo|dalo)\b", 1)]
+        for rx, g in pats:
+            if (m := re.search(rx, t)):
+                w = m.group(g)
+                n = 1 if w == "ek" else _n(w)
+                if 1 <= n <= 50:
+                    u.qty_requested, u.qty = n, max(1, min(n, 20))
+                    if rx is pats[2][0] or rx is pats[3][0]:
+                        u.number = float(n)          # "4 nahi 3", "bas 1": the quantity, as an edit
+                    keep = " add " if re.search(r"\b(add|daal|dal|daalo|dalo)\b", m.group(0)) else " "
+                    t = t[:m.start()] + keep + t[m.end():]
+                break
+        if (m := re.search(r"\b(\d{1,3})\s+(?:wale|wala|wali|vale|vala)\b", t)) and not re.search(
+                r"(?:under|below|upto|up to|max|less than|within|rs|₹|ke andar|tak)\s*$", t[:m.start()]):
+            u.pack = int(m.group(1))
+            t = t[:m.start()] + " " + t[m.end():]
+        return t
 
     def _type_spans(self, t: str) -> list[tuple[int, int, str]]:
         return [(m.start(), m.end(), self.type_words[m.group(1)]) for m in self._type_re.finditer(t)]
@@ -340,6 +428,13 @@ class MessageUnderstanding:
         set_m = re.search(r"\b(\d+|ek|do|teen|char|chaar|paanch)\s*(?:packets?|pcs|pieces?|units?)?\s*"
                           r"(?:kar do|kardo|karo|kar dena|kar)\b", t) or \
             re.search(r"\b(?:make|change|set|update)\b[^0-9]*\b(?:to\s+)?(\d+)\b", t)
+        pron = re.search(r"\b(isko|ise|isse|iska|iski|usko|use|ye wala|yeh wala|this one|that one)\b", t)
+        if set_m and not u.types and pron and not _ORDREF.search(t) and u.intent in ("search", "add_to_cart", "help") \
+                and int(_n(set_m.group(1))) <= 20:
+            u.intent, u.cart_op, u.number = "update_cart", "set", float(_n(set_m.group(1)))
+            u.budget = u.max_price = None
+            u.refers_to_previous = True          # "isko 2 kar do": the product just talked about
+            return
         if set_m and u.types and u.intent in ("search", "add_to_cart", "help") and not refword and not u.budget:
             u.intent, u.cart_op, u.number = "update_cart", "set", float(_n(set_m.group(1)))
             return
@@ -366,10 +461,13 @@ class MessageUnderstanding:
                                        r"sasta (?:wala|koi|option))\b", t):
             u.edit = "cheaper"
         # budget and diet changes with no new product ---------------------------------------------------
-        if re.search(r"\b(dono|donon|teeno|teenon|both|all three|sab ke sab|in sab|ye sab|yeh sab|sabhi)\b", t) \
+        if re.search(r"\b(dono|donon|teeno|teenon|both|all three|sab ke sab|in sab|ye sab|yeh sab|sabhi|sab ka|sabka|"
+                     r"sab ke|sab ki|har ek|each)\b", t) and len(u.types) < 2 \
                 and u.intent in ("add_to_cart", "search") and (addverb or u.intent == "add_to_cart"):
             u.intent, u.refs = "add_to_cart", [-98]                  # one of each product type just shown
             u.edit = None if u.edit == "cheaper" else u.edit
+        if u.edit is None and not u.types and u.people and not u.meal and not u.recipe and u.intent in ("search", "cancel"):
+            u.intent, u.edit = "search", "people"    # "sorry 4 log h": the same recipe for more people
         if u.edit is None and not u.types and (u.number or u.budget) and u.intent not in ("add_to_cart", "update_cart") \
                 and not _ORDREF.search(t) and u.qty is None and (u.budget or re.search(
                 r"\b(make it|kar do|kardo|karo|tak|se kam|badha|badhao|ghata|kam kar|budget|limit|max)\b", t)):
@@ -393,6 +491,8 @@ class MessageUnderstanding:
             u.edit = None
 
     _FILLER = re.compile(r"\b(i|me|my|we|our|us|please|pls|plz|need|want|wanna|looking for|find|show|get|give|"
+                         r"acha|accha|achha|theek|thik|yaar|yar|arey|arre|baaki|baki|same|bas|dusre|doosre|dusri|"
+                         r"doosri|store|stores|dukaan|check|kahin|kisi|mil jayega|milega|"
                          r"some|a|an|the|for|of|to|with|and|aur|chahiye|mujhe|hamein|ke|ka|ki|liye|suitable|good|"
                          r"nice|best|cheap(?:est|er)?|sasta|affordable|budget|preferences?|options?|"
                          r"can you|could you|recommend|suggest(?:ions)?|alternatives?|substitutes?|instead|similar|"

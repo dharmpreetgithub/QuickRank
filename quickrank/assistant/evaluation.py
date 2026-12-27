@@ -139,11 +139,41 @@ def run(shop: Shop, planner_factory=None, benchmark: Path = BENCHMARK) -> dict:
             if "max_qty" in turn and r.get("proposal"):
                 row["budget_respected"] = row["budget_respected"] and all(
                     x["qty"] <= turn["max_qty"] for x in r["proposal"]["lines"])
+            # diet: products shown, proposal lines and (if asked) the cart must all be vegetarian
+            lines = r["proposal"]["lines"] if r.get("proposal") else []
+            diet_keys = ("veg_only", "cart_veg_only")
+            diet_ok = True
+            if turn.get("veg_only"):
+                diet_ok = all(bool(shop.veg[p["id"]]) for p in r["products"]) and \
+                    all(bool(shop.veg[x["product_id"]]) for x in lines)
+            if turn.get("cart_veg_only"):
+                diet_ok = diet_ok and all(bool(shop.veg[pid]) for pid, q in s.cart.items() if q > 0)
+            row["diet_ok"] = diet_ok if any(turn.get(k) for k in diet_keys) else None
+            # quantities and pack sizes: in the proposal shown and in the cart
+            qty_ok, qty_keys = True, ("max_qty", "proposal_qty", "proposal_sizes", "cart_qty")
+            if "max_qty" in turn and lines:
+                qty_ok = all(x["qty"] <= turn["max_qty"] for x in lines)
+            if turn.get("proposal_qty"):
+                by_type = {}
+                for x in lines:
+                    by_type[shop.type_key[x["product_id"]]] = by_type.get(shop.type_key[x["product_id"]], 0) + x["qty"]
+                qty_ok = qty_ok and all(by_type.get(k) == v for k, v in turn["proposal_qty"].items())
+            if turn.get("proposal_sizes"):
+                sized = {shop.type_key[x["product_id"]]: x["title"] for x in lines}
+                qty_ok = qty_ok and all(k in sized and sized[k].lower().replace(" ", "").endswith(v.lower().replace(" ", ""))
+                                        for k, v in turn["proposal_sizes"].items())
+            if turn.get("cart_qty"):
+                held = {}
+                for pid, q in s.cart.items():
+                    held[shop.type_key[pid]] = held.get(shop.type_key[pid], 0) + q
+                qty_ok = qty_ok and all(held.get(k, 0) == v for k, v in turn["cart_qty"].items())
+            row["qty_ok"] = qty_ok if any(k in turn for k in qty_keys) else None
             row["understood"] = row["intent_ok"] and not row["constraint_misses"] and row["right_products"] is not False
             row["reply"] = r["reply"]
             conv_ok &= row["intent_ok"] and row["tools_ok"] and row["grounded"] and faithful and budget_ok \
                 and row["confirmation_safe"] and not row["constraint_misses"] \
-                and row["disclaims_unsupported"] is not False and row["mentions_ok"] is not False
+                and row["disclaims_unsupported"] is not False and row["mentions_ok"] is not False \
+                and row["diet_ok"] is not False and row["qty_ok"] is not False
             rows.append(row)
         per_conv.append({"id": conv["id"], "ok": bool(conv_ok)})
     return {"summary": summarise(rows, per_conv), "turns": rows, "conversations": per_conv}
@@ -171,6 +201,8 @@ def summarise(rows: list[dict], per_conv: list[dict]) -> dict:
             "unsafe_cart_changes": sum(bool(r.get("unsafe_change")) for r in rows),
             "missed_confirmed_changes": sum(bool(r.get("missed_change")) for r in rows),
             "cart_state_errors": sum(r.get("cart_state_ok") is False for r in rows),
+            "diet_violations": sum(r.get("diet_ok") is False for r in rows),
+            "quantity_or_size_errors": sum(r.get("qty_ok") is False for r in rows),
             "ungrounded_turns": sum(r["grounded"] is False for r in rows),
             "crashes": sum(r["intent"] == "CRASH" for r in rows),
             "latency_ms_p50": round(statistics.median(ms), 1), "latency_ms_p95": round(ms[int(0.95 * (len(ms) - 1))], 1),
