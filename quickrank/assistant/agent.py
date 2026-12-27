@@ -15,6 +15,8 @@ import re
 import time
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from quickrank.assistant import grounding
 from quickrank.assistant.knowledge import MEALS, RECIPES, UNSUPPORTED_ATTRIBUTES
 from quickrank.assistant.planner import Plan, RulePlanner
@@ -42,11 +44,17 @@ class ShoppingAssistant:
         self.planner = planner or self.rules
         self.state = State()
         self._titles = set(shop.title[~shop.hidden])
+        # exact product titles, so a product the shopper names in full is found even when it is out of stock
+        self._by_title = {}
+        for i in np.flatnonzero(~shop.hidden):
+            self._by_title.setdefault(_norm(str(shop.title[i])), int(i))
+        self._text = ""
 
     # ---------------------------------------------------------------- one turn
     def respond(self, text: str) -> dict:
         t0 = time.perf_counter()
         self.state.turns += 1
+        self._text = text or ""
         trace: list[dict] = []
         try:
             plan, usage = self.planner.plan(text, self._state_summary())
@@ -151,6 +159,9 @@ class ShoppingAssistant:
                                      "veg": p.veg if p.veg is not None else prev.get("veg")})
         if not query:
             return self._h_help(p)
+        # "milk and bread" lists two things; "sugar free biscuits" names one thing, so only split on a conjunction
+        if len(p.types) >= 2 and not p.refs and re.search(r"\b(and|aur|or|plus|also)\b|[,&+]", self._text.lower()):
+            return self._multi_search(p)
         args = {"query": query[:100], "k": p.k or 5, "sort": p.sort}
         if p.max_price:
             args["max_price"] = p.max_price
@@ -182,6 +193,32 @@ class ShoppingAssistant:
         tail = "\nSay \"add the first one\" or \"compare 1 and 2\"."
         return {"reply": note + head + ":\n" + "\n".join(lines) + tail, "products": res["products"]}
 
+    def _multi_search(self, p: Plan) -> dict:
+        """Several product types in one message ("doodh aur bread"): the top matches for each, so none is lost."""
+        prods, parts, missing = [], [], []
+        k = max(2, min(3, (p.k or 6) // len(p.types)))
+        for tkey in p.types[:4]:
+            name = self.shop.type[self.shop.type_key == tkey][0]
+            args = {"query": name.lower(), "type_key": tkey, "k": k, "sort": p.sort}
+            if p.max_price:
+                args["max_price"] = p.max_price
+            if p.veg is not None:
+                args["veg"] = p.veg
+            got = self._call("search_products", args)["products"]
+            (parts if got else missing).append(name.lower())
+            prods += got
+        self.state.last_search = {"query": " ".join(p.types), "types": p.types, "max_price": p.max_price, "veg": p.veg}
+        note = self._unsupported_note(p)
+        if not prods:
+            return {"reply": note + f"I couldn't find {_and(missing)} in stock" + (f" under {rs(p.max_price)}"
+                    if p.max_price else "") + " at this store.", "products": []}
+        head = f"Top matches for {_and(parts)}" + (f" (each under {rs(p.max_price)})" if p.max_price else "") + ":"
+        lines = [self._line(n + 1, c) for n, c in enumerate(prods)]
+        if missing:
+            lines.append(f"No {_and(missing)} in stock" + (f" under {rs(p.max_price)}" if p.max_price else "") + " here.")
+        return {"reply": note + head + "\n" + "\n".join(lines) + "\nSay \"add 1 and 4\" or \"compare 1 and 2\".",
+                "products": prods}
+
     def _pick_for_type(self, tkey: str, p: Plan) -> list[dict]:
         args = {"query": self.shop.type[self.shop.type_key == tkey][0].lower(), "type_key": tkey, "k": 6}
         if p.veg:
@@ -199,8 +236,8 @@ class ShoppingAssistant:
             if not cands:
                 unavailable.append(self.shop.type[self.shop.type_key == tkey][0])
                 continue
-            top = cands[:3]
-            pick = min(top, key=lambda c: (self.shop.size_base[c["id"]], top.index(c))) if small_packs else top[0]
+            # a recipe needs a little of each ingredient: the smallest in-stock pack QuickRank returned for the type
+            pick = min(cands, key=lambda c: (self.shop.size_base[c["id"]], cands.index(c))) if small_packs else cands[0]
             chosen.append({"type": tkey, "prio": prio, "pick": pick, "cands": cands})
         cheaper, dropped, bigger = [], [], []
         name = lambda c: self.shop.type[c["pick"]["id"]].lower()   # noqa: E731
@@ -303,6 +340,9 @@ class ShoppingAssistant:
         ids = self._ref_ids(p) if (p.refs or not p.types) else []
         if ids:
             return ids[0]
+        named = self._named_product()
+        if named is not None:
+            return named
         if p.query or p.types:
             q = (p.query or " ".join(t.replace("_", " ") for t in p.types))[:100]
             args = {"query": q, "k": 1}
@@ -312,6 +352,17 @@ class ShoppingAssistant:
             if res["products"]:
                 return res["products"][0]["id"]
         return self.state.last_products[0] if self.state.last_products else None
+
+    def _named_product(self) -> int | None:
+        """A product whose full title appears in the message ("is Neelgram Desi Tomato 500 g in stock?"). Search
+        only returns in-stock products, so without this an out-of-stock product the shopper names would silently
+        be swapped for a similar one."""
+        text = f" {_norm(self._text)} "
+        best = None
+        for t, pid in self._by_title.items():
+            if len(t) > 8 and f" {t} " in text and (best is None or len(t) > best[0]):
+                best = (len(t), pid)
+        return None if best is None else best[1]
 
     def _h_alternatives(self, p: Plan) -> dict:
         pid = self._target(p)
@@ -431,6 +482,10 @@ def _sanitise(plan: Plan) -> Plan:
             found.append(a)
     q = re.sub(r"\s+", " ", q).strip()
     return plan.model_copy(update={"query": q, "unsupported": sorted(set(found))})
+
+
+def _norm(s: str) -> str:
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", s.lower()).split())
 
 
 def _and(xs: list[str]) -> str:

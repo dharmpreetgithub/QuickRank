@@ -59,7 +59,9 @@ _INTENT_RULES = [
     ("recipe", re.compile(r"\b(ingredients? for|recipe|to (?:make|cook)|banane ke liye|for making)\b")),
     ("details", re.compile(r"\b(tell me (?:more )?about|details|what is the (?:size|price)|how much is|"
                            r"more about|what are the|what'?s in (?:it|the)|(?:ingredients|calories|nutrition|"
-                           r"protein|size|price) (?:of|in) (?:the|it|this|that|first|second|third|last))\b")),
+                           r"protein|size|price) (?:of|in) (?:the|it|this|that|first|second|third|last))\b|"
+                           r"^\s*(?:is|are|kya)\s+(?:it|this|that|they|these|those|the (?:first|second|third|last|"
+                           r"\d)(?:st|nd|rd|th)?)(?:\s+one)?\s+\w|^\s*kya (?:ye|yeh|yah|woh?)\b|^\s*(?:ye|yeh) \w+ hai\b")),
     ("recommend", re.compile(r"\b(recommend|suggestions?|what should i buy|for me|picked for|my usual|"
                              r"bestsellers?|popular|trending)\b")),
 ]
@@ -217,7 +219,7 @@ class MessageUnderstanding:
                          r"healthy|healthier|protein|rich|nutritious|under|below|within|rs|inr|rupees?|"
                          r"family|people|persons|members|log|\d+|"
                          # conversational words, never product names (and never spell-corrected into one)
-                         r"set|price|prices|cost|costs|change|make|admin|mode|everything|store|shop|without|asking|ask|"
+                         r"hai|hain|kya|ye|yeh|set|price|prices|cost|costs|change|make|admin|mode|everything|store|shop|without|asking|ask|"
                          r"actually|now|just|really|right|only|also|then|again|more|less|much|many|there|here|"
                          r"you|your|yours|do|does|did|have|has|having|be|been|am|was|were|will|would|should|can|"
                          r"tell|list|every|all|whole|entire|total|okay|ok|hey|hi|hello|thanks|thank|so|very|"

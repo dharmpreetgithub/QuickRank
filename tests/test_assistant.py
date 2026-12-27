@@ -219,3 +219,46 @@ def test_benchmark_invariants(shop, name):
     assert s["budget_respected_rate"] == 1.0 and s["grounded_rate"] == 1.0 and s["tool_success_rate"] == 1.0
     # understanding quality must not regress
     assert s["intent_accuracy"] >= 0.95 and s["constraint_accuracy"] >= 0.9 and s["tool_selection_accuracy"] >= 0.9
+
+
+# ---- found by the live journey tests on the dev/assistant test app ------------------------------------
+def _oos_here(shop, store):
+    """A product out of stock at `store` but stocked elsewhere, whose title is unique."""
+    titles = list(shop.title)
+    for i in np.flatnonzero((shop.qty[store] == 0) & (shop.qty.sum(0) > 0) & ~shop.hidden):
+        if titles.count(shop.title[i]) == 1:
+            return int(i)
+    pytest.skip("every product is in stock at this store")
+
+
+def test_named_out_of_stock_product_is_not_swapped(shop):
+    s = Session()
+    pid = _oos_here(shop, s.store)
+    a = ShoppingAssistant(shop, s)
+    for msg in (f"which stores have {shop.title[pid]}", f"is {shop.title[pid]} in stock?"):
+        r = a.respond(msg)
+        assert r["products"][0]["id"] == pid and r["reply"].startswith(shop.title[pid] + ": out of stock")
+    r = a.respond(f"alternatives to {shop.title[pid]}")
+    assert shop.title[pid] in r["reply"] and all(p["id"] != pid for p in r["products"])
+
+
+def test_two_product_types_in_one_message_both_shown(shop):
+    a = ShoppingAssistant(shop, Session())
+    r = a.respond("doodh aur bread 100 ke andar")
+    types = {shop.type_key[p["id"]] for p in r["products"]}
+    assert {"milk", "bread"} <= types and all(p["price"] <= 100 for p in r["products"])
+
+
+def test_recipe_takes_the_smallest_pack(shop):
+    a = ShoppingAssistant(shop, Session())
+    r = a.respond("ingredients for paneer butter masala")
+    oil = [p for p in r["products"] if "oil" in shop.type_key[p["id"]]]
+    assert oil and shop.size_base[oil[0]["id"]] <= 1000          # not a 5 l can for one dish
+
+
+def test_yes_no_question_about_a_shown_product(shop):
+    a = ShoppingAssistant(shop, Session())
+    first = a.respond("milk")["products"][0]["id"]
+    for q in ("is it veg?", "kya ye veg hai", "is the first one veg"):
+        r = a.respond(q)
+        assert r["plan"]["intent"] == "details" and r["products"][0]["id"] == first and ", veg," in r["reply"]

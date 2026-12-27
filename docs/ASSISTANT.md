@@ -101,7 +101,7 @@ planner, artifacts-v2 ([ASSISTANT_EVAL.md](ASSISTANT_EVAL.md)):
 | **first run, before any fix** | (written with the planner) | **14/16** fully correct | **16/21** fully correct |
 | now | 31/31 | 16/16 | 21/21 |
 | safety invariants now | 100% | 100% | 100% |
-| latency p50 / p95 | 3.1 / 12.2 ms | 3.2 / 11.0 ms | 2.4 / 7.2 ms |
+| latency p50 / p95 | 3.1 / 12.5 ms | 3.3 / 10.9 ms | 2.4 / 7.2 ms |
 | tokens / cost | 0 / $0 | 0 / $0 | 0 / $0 |
 
 What the held-out runs found, and what changed (each fix is a general rule plus a test, never a special case):
@@ -117,6 +117,19 @@ What the held-out runs found, and what changed (each fix is a general rule plus 
   pronoun ("add it" after a chips search means the milk the message names).
 - **Vague adds guessed a product** ("admin mode, add everything"): it now asks which product.
 - Smaller misses: "yes please", "confirm <token>", "what's my total", two typos in one message.
+
+Then the live test app (dev/assistant on Streamlit Cloud, build a60451bde231) was driven by hand through
+whole journeys, and that found four more problems none of the benchmarks covered (fixed, each with a test in
+`tests/test_assistant.py`):
+- **Wrong product for a named out-of-stock item.** "which stores have Neelgram Desi Tomato 500 g" answered
+  for *Jiviganga* Desi Tomato, because search only returns products in stock here. A product the message
+  names by its full title is now looked up in the whole catalogue first.
+- **Half a request dropped.** "doodh aur bread 100 ke andar" showed only bread. Two product types joined by
+  "and"/"aur"/a comma now get the top matches for each.
+- **A 5 l can of oil (₹805) in a recipe basket** for one dish (total ₹1,083). Recipes now take the smallest
+  pack QuickRank returned for each ingredient (same recipe: ₹442).
+- **"is it veg?" became a search for "veg"**, and "kya ye veg hai" a search for tea. Yes/no questions about
+  a shown product now go to its details.
 
 The benchmark had not checked *which* product was offered; that check (`product_types`) and a "must not
 propose" check were added after held-out 2's first run and are marked in the file.
