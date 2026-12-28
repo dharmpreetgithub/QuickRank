@@ -608,6 +608,20 @@ class Shop:
         return out
 
     def amazon(self, q: str, k: int = 12) -> dict:
+        """Amazon results for a query. The catalogue engine is deterministic and read-only, so results are kept
+        for the most recent queries: re-sorting, filtering or re-opening a search doesn't search 1.2M again."""
+        key = (q.lower(), k)
+        cache = self.__dict__.setdefault("_amazon_cache", {})
+        if key in cache:
+            cache[key] = cache.pop(key)                 # most recently used last
+            return cache[key]
+        out = self._amazon(q, k)
+        cache[key] = out
+        while len(cache) > 256:
+            cache.pop(next(iter(cache)))
+        return out
+
+    def _amazon(self, q: str, k: int) -> dict:
         r = self.catalog.search(q, k=k)
         return {"total_products": int(self.catalog.size), "candidates": r["n_candidates"],
                 "ms": round(r["timings_ms"]["total"], 1), "model": r["model"],

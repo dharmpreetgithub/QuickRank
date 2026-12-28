@@ -47,8 +47,8 @@ unmerged until the owner approves it. The live app keeps serving `main` and rele
 |---|---|---|---|
 | M1 Commerce core | wishlist, recently viewed, order history, simulated tracking, cancel, reorder, stock taken by orders, simulated coupons, delivery slots, demo addresses, visit saved across reloads | ~1 day | done, PR open |
 | M2 Discovery | collections, type counts on the subcategory rail, price bands, other pack sizes, category / collection / popular suggestions | 0.5–1 day | done, PR open (stacked on M1) |
-| M3 Intelligence | co-purchase recommender from the simulated logs, category-query fix, latency benchmark (p50/p95), all against the v2 baseline | ~1 day | next |
-| M4 Assistant | quantity and pack-size phrasing, diet acknowledgements, reorder / wishlist / order-status tools through the existing confirmation, a new independent blind set | ~1 day | |
+| M3 Intelligence | romanisation variants in query understanding (shipped, +0.0045 NDCG@10), category-query and co-purchase experiments (measured, not shipped), latency benchmark, Amazon result cache | ~1 day | done, PR open (stacked on M2); [docs/M3_INTELLIGENCE.md](M3_INTELLIGENCE.md) |
+| M4 Assistant | quantity and pack-size phrasing, diet acknowledgements, reorder / wishlist / order-status tools through the existing confirmation, a new independent blind set | ~1 day | next |
 | M5 Hardening | event validation layer and state caps, headless browser tests in CI, docs | ~0.5 day | |
 
 ## M1 Commerce core: what changed

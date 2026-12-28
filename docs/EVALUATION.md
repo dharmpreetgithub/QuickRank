@@ -11,6 +11,10 @@ Results fall into three kinds, which are never mixed:
 
 There are no production results: QuickRank has not served real users.
 
+Query-time changes measured after the release (same sessions, same labels, no retraining) are in
+[M3_INTELLIGENCE.md](M3_INTELLIGENCE.md): romanisation variants raise the shipped system's NDCG@10 from 0.8228 to
+0.8273 (+0.0045, 95% CI +0.0029 to +0.0063). The tables below are the release's own reports and still show 0.8228.
+
 **Which build these numbers describe.** The reports in `artifacts/` are the ones shipped inside the
 `artifacts-v2` release (built by the `artifacts` workflow, run 50617717679, from commit 269312e), so they
 describe exactly the models a deployment serves. Training is multi-threaded and not bit-for-bit
