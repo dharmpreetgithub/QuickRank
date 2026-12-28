@@ -122,13 +122,12 @@ a fake provider but hasn't been evaluated on a real model, because that needs an
 by a separate agent from a one-page brief, with no access to the code or the other sets, and committed unread
 before they're run; the first run is the generalisation number. The scorer reports conversation correctness,
 request-level understanding (intent + constraints + right products), wrong products, and cart safety (changed
-without a confirmation, confirmation that changed nothing, cart contents after each turn). The latest blind set (53
-conversations, 180 turns, weighted to diet conflicts, cart safety and quantities) was written after I froze the
-code and run once: 28/53 conversations fully correct and 84.4% of requests understood, against 4/53 for `main`.
-Once a shopper's veg setting was on, it held against every conflicting request. But three ways of saying "we're
-vegetarian" weren't recognised at all, which caused all six dietary violations and the one unsafe change (an
-egg-curry basket the shopper then said "ok" to). I report that rather than tune on the set, and I report scorer
-fixes separately from the official number.
+without a confirmation, confirmation that changed nothing, cart contents after each turn). The latest blind set (50
+conversations, 16 of them on diet statements and conflicts) was written after I froze the code and run once:
+0 dietary violations, 0 unsafe cart changes, and 31/50 conversations fully correct, against 6/50 for `main`.
+That came after the previous blind set exposed unrecognised household statements ("hum log shakahari hai"). I
+replaced a phrase list with a detector biased so its mistakes hide products rather than show non-veg. The weak
+spot I'd name is quantities: 23 quantity or pack-size errors, mostly count phrasings with no add verb.
 
 **Why not just tune until everything passes?** Because then the number measures the test, not the system. Every
 blind set is used once for measurement and then becomes development data; the honest figure is always the first

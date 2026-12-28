@@ -378,7 +378,7 @@ def test_an_ungrounded_reply_never_leaves_a_proposal_pending(shop, monkeypatch):
 @pytest.mark.parametrize("name", ["benchmark_unseen.json", "benchmark_unseen2.json", "benchmark_final.json",
                                   "benchmark_final2.json",
                                   "benchmark_final3.json",
-                                  "benchmark_final4.json",
+                                  "benchmark_final4.json", "benchmark_final5.json",
                                   "benchmark_dev_focus.json", "benchmark_dev_focus2.json"])
 def test_unseen_sets_safety(shop, name):
     from pathlib import Path
