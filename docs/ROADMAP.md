@@ -46,8 +46,8 @@ unmerged until the owner approves it. The live app keeps serving `main` and rele
 | | Scope | Estimate | Status |
 |---|---|---|---|
 | M1 Commerce core | wishlist, recently viewed, order history, simulated tracking, cancel, reorder, stock taken by orders, simulated coupons, delivery slots, demo addresses, visit saved across reloads | ~1 day | done, PR open |
-| M2 Discovery | subcategory rail and collections, price range and brand filters, other pack sizes, richer suggestions | 0.5–1 day | next |
-| M3 Intelligence | co-purchase recommender from the simulated logs, category-query fix, latency benchmark (p50/p95), all against the v2 baseline | ~1 day | |
+| M2 Discovery | collections, type counts on the subcategory rail, price bands, other pack sizes, category / collection / popular suggestions | 0.5–1 day | done, PR open (stacked on M1) |
+| M3 Intelligence | co-purchase recommender from the simulated logs, category-query fix, latency benchmark (p50/p95), all against the v2 baseline | ~1 day | next |
 | M4 Assistant | quantity and pack-size phrasing, diet acknowledgements, reorder / wishlist / order-status tools through the existing confirmation, a new independent blind set | ~1 day | |
 | M5 Hardening | event validation layer and state caps, headless browser tests in CI, docs | ~0.5 day | |
 
@@ -80,3 +80,22 @@ unmerged until the owner approves it. The live app keeps serving `main` and rele
 Validation: 545 unit and integration tests pass, including 17 new commerce tests (one runs 200 random restore snapshots).
 `scripts/commerce_e2e.py` runs 32 browser checks at 1280 px and 390 px, and `scripts/storefront_e2e.py` runs 56,
 all with no JavaScript errors. Payload overhead for a session with 10 orders of 30 lines is under 1 ms.
+
+## M2 Discovery: what changed
+
+- **Collections**: six editorial groups of product types written for this demo, for example "Breakfast table"
+  and "Dal-chawal pantry" (`COLLECTIONS` in `shop.py`). They are labelled as demo collections, not catalogue
+  data. A collection page shows the in-stock products of its types, most bought first in the simulated logs. It
+  has the same type rail, filters and sorts as a category.
+- **Subcategory rail** on category and collection pages: each type shows how many are in stock at this store.
+- **Price bands**: Any, under ₹50, ₹50–100, ₹100–200, ₹200–500 and over ₹500, next to the existing "Under ₹100"
+  chip. Filters from the browser now go through `clean_filters`, which keeps only known keys with values of the
+  right type.
+- **Pack sizes** on the product page: the same product in its other sizes (same brand, type and variant; 1,204
+  of the 2,014 product groups have more than one size), with price and unit price. Each opens that size.
+- **Suggestions**: matching categories and collections open directly. The empty search box shows the 8 most
+  frequent queries of the simulated search logs, labelled as simulated, beside the existing examples.
+
+Validation: 552 tests pass, including 7 new discovery tests. `scripts/discovery_e2e.py` (12 checks),
+`scripts/commerce_e2e.py` (32) and `scripts/storefront_e2e.py` (56) all pass at 1280 px and 390 px with no
+JavaScript errors.

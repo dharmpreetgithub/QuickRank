@@ -29,7 +29,24 @@ DELIVERY_FEE = 25.0            # simulated
 FREE_DELIVERY_FROM = 199.0     # simulated
 DELIVERY_MINUTES = 10          # simulated
 SORTS = ("relevance", "price_asc", "price_desc", "unit_price")
-FILTER_KEYS = ("veg", "in_stock", "brand", "category", "type", "max_price")
+FILTER_KEYS = ("veg", "in_stock", "brand", "category", "type", "min_price", "max_price")
+PRICE_BANDS = ((None, 50), (50, 100), (100, 200), (200, 500), (500, None))     # ₹, min inclusive, max inclusive
+# Editorial collections: groups of product types written for this demo (not data from the catalogue). A collection
+# shows the in-stock products of its types, most bought first in the simulated logs.
+COLLECTIONS = {
+    "breakfast": ("Breakfast table", "Milk, bread, eggs, butter, oats, cornflakes, tea and coffee",
+                  ("milk", "bread", "eggs", "butter", "oats", "cornflakes", "tea", "coffee", "juice")),
+    "dal_chawal": ("Dal-chawal pantry", "Rice, atta, dals, oil, ghee and everyday spices",
+                   ("rice", "atta", "toor_dal", "moong_dal", "besan", "cooking_oil", "ghee", "salt", "turmeric", "cumin")),
+    "chai_time": ("Chai-time snacks", "Tea with biscuits, rusk, namkeen and cake",
+                  ("tea", "biscuits", "rusk", "namkeen", "cake")),
+    "party": ("Party night", "Soft drinks, chips, popcorn, namkeen, ice cream and chocolate",
+              ("soft_drink", "chips", "popcorn", "namkeen", "ice_cream", "chocolate", "energy_drink")),
+    "sabzi": ("Daily sabzi", "Onion, tomato, potato, garlic, ginger, chillies, coriander and lemon",
+              ("onion", "tomato", "potato", "garlic", "ginger", "green_chilli", "coriander", "lemon")),
+    "cleaning": ("Cleaning kit", "Detergent, dishwash, floor cleaner, garbage bags and tissues",
+                 ("detergent", "dishwash", "floor_cleaner", "garbage_bags", "tissues")),
+}
 MAX_WISHLIST = 50
 MAX_VIEWED = 12
 SNAPSHOT_VERSION = 1
@@ -92,6 +109,15 @@ class Shop:
         self.n_shown = int((~self.hidden).sum())
         self.metrics: dict = {}
         self.clock = time.time                     # injectable for tests (order tracking moves with the clock)
+        self.popular: list[str] = []               # most frequent queries in the simulated search logs
+        # pack sizes of one product: same brand, type and variant (e.g. one milk in 500 ml, 1 l and 6 l)
+        key = p.brand.astype(str) + "|" + p.type_id.astype(str) + "|" + p.variant.astype(str)
+        self._pack = {}
+        for i, k in enumerate(key.to_numpy(object)):
+            self._pack.setdefault(k, []).append(i)
+        self._pack_key = key.to_numpy(object)
+        self.collections = {k: (t, d, tuple(x for x in types if x in set(self.type_key)))
+                            for k, (t, d, types) in COLLECTIONS.items()}
 
     # ---- UI events ------------------------------------------------------------------------------------
     def handle(self, s: Session, evt: dict) -> str | None:
@@ -110,6 +136,10 @@ class Shop:
                 s.route = {"page": "product", "id": pid}
                 if not self.hidden[pid]:
                     s.viewed[:] = [pid] + [i for i in s.viewed if i != pid][:MAX_VIEWED - 1]
+            elif page == "collection":
+                if evt.get("key") not in self.collections:
+                    raise ValueError("unknown collection")
+                s.route = {"page": "collection", "key": str(evt["key"]), "sort": "relevance", "filters": {}}
             elif page == "order":
                 s.route = {"page": "order", "id": self._order(s, evt.get("id"))["id"]}
             elif page in ("home", "checkout", "insights", "wishlist", "orders"):
@@ -117,10 +147,9 @@ class Shop:
         elif t == "search":
             s.route = {"page": "search", "q": str(evt.get("q", ""))[:100], "sort": "relevance", "filters": {},
                        "remember": not evt.get("live")}
-        elif t == "refine" and r["page"] in ("search", "category"):
+        elif t == "refine" and r["page"] in ("search", "category", "collection"):
             sort = evt.get("sort") if evt.get("sort") in SORTS else "relevance"
-            filters = {k: v for k, v in (evt.get("filters") or {}).items() if k in FILTER_KEYS and v}
-            s.route = {**r, "sort": sort, "filters": filters, "remember": False}
+            s.route = {**r, "sort": sort, "filters": clean_filters(evt.get("filters")), "remember": False}
         elif t == "cart_set":
             self.set_qty(s, int(evt["pid"]), int(evt["qty"]))
         elif t == "swap":
@@ -205,6 +234,8 @@ class Shop:
             return v
         if p == "category":
             return self.category(s, r["key"], r.get("sort", "relevance"), r.get("filters"))
+        if p == "collection":
+            return self.collection(s, r["key"], r.get("sort", "relevance"), r.get("filters"))
         if p == "product":
             return self.product(s, r["id"])
         if p == "checkout":
@@ -289,7 +320,9 @@ class Shop:
             brands = sorted(set(self.brand))
             titles = sorted(set(self.title[~self.hidden]))
             self._vocab = {"types": types, "brands": brands, "titles": titles,
-                           "categories": [{"key": c, "display": self.cat_display[c]} for c in CATEGORY_ORDER]}
+                           "categories": [{"key": c, "display": self.cat_display[c]} for c in CATEGORY_ORDER],
+                           "collections": [{"key": k, "title": t, "note": d} for k, (t, d, _) in self.collections.items()],
+                           "popular": list(self.popular)}
         return self._vocab
 
     # ---- cart ---------------------------------------------------------------------------------------
@@ -475,10 +508,39 @@ class Shop:
         ids = ids[np.argsort(-self.buys[ids], kind="stable")]
         ids = self._filter(ids, filters or {}, stock)
         ids = self._sort(ids, sort, stock)
-        types = sorted(set(self.type[np.flatnonzero(self.cat == key)]))
+        allc = np.flatnonzero((self.cat == key) & ~self.hidden)
+        types = sorted(set(self.type[allc]))
+        counts = {t: int(((self.type[allc] == t) & stock[allc]).sum()) for t in types}
         return {"page": "category", "category": key, "title": self.cat_display[key], "sort": sort,
-                "filters": filters or {}, "types": types, "brands": sorted(set(self.brand[self.cat == key])),
+                "filters": filters or {}, "types": types, "type_counts": counts,
+                "brands": sorted(set(self.brand[self.cat == key])),
                 "products": self.cards(ids, s), "total": int(len(ids)), "in_stock": int(stock[ids].sum())}
+
+    def collection(self, s: Session, key: str, sort: str = "relevance", filters: dict | None = None) -> dict:
+        if key not in self.collections:
+            raise ValueError("unknown collection")
+        title, note, tkeys = self.collections[key]
+        stock = self.in_stock(s.store, s)
+        member = np.isin(self.type_key, tkeys) & ~self.hidden
+        ids = np.flatnonzero(member & stock)                       # a collection shows only what can be delivered
+        ids = ids[np.argsort(-self.buys[ids], kind="stable")]
+        ids = self._filter(ids, filters or {}, stock)
+        ids = self._sort(ids, sort, stock)
+        types = [self.type[np.flatnonzero(self.type_key == t)[0]] for t in tkeys]
+        counts = {t: int(((self.type == t) & member & stock).sum()) for t in types}
+        return {"page": "collection", "collection": key, "title": title, "note": note, "sort": sort,
+                "filters": filters or {}, "types": types, "type_counts": counts,
+                "brands": sorted(set(self.brand[member])), "products": self.cards(ids, s), "total": int(len(ids)),
+                "in_stock": int(len(ids))}
+
+    def pack_sizes(self, s: Session, pid: int) -> list[dict]:
+        """The same product (brand, type, variant) in its other pack sizes, smallest first, with unit prices."""
+        ids = [i for i in self._pack[self._pack_key[pid]] if not self.hidden[i]]
+        if len(ids) < 2:
+            return []
+        ids.sort(key=lambda i: self.size_base[i])
+        return [{**self.card(i, s.store, s.cart.get(i, 0), s), "unit_price": round(self.unit_price(i), 2),
+                 "current": i == pid} for i in ids]
 
     def product(self, s: Session, pid: int) -> dict:
         pid = int(pid)
@@ -493,7 +555,8 @@ class Shop:
         return {"page": "product", "product": self.card(pid, s.store, s.cart.get(pid, 0), s),
                 "unit_price": round(self.unit_price(pid), 2),
                 "unit": {"ml": "litre", "g": "kg"}.get(self.size_unit[pid], "piece"),
-                "similar": self.cards(same, s), "substitutes": self.cards(subs, s), "other_stores": other}
+                "similar": self.cards(same, s), "substitutes": self.cards(subs, s), "other_stores": other,
+                "sizes": self.pack_sizes(s, pid)}
 
     def search(self, s: Session, q: str, sort: str = "relevance", filters: dict | None = None,
                amazon: bool = True) -> dict:
@@ -673,6 +736,8 @@ class Shop:
             ids = ids[np.array([self.cat_display[self.cat[i]] == f["category"] for i in ids], bool)] if len(ids) else ids
         if f.get("type"):
             ids = ids[self.type[ids] == f["type"]]
+        if f.get("min_price"):
+            ids = ids[self.price[ids] >= float(f["min_price"])]
         if f.get("max_price"):
             ids = ids[self.price[ids] <= float(f["max_price"])]
         return ids
@@ -690,6 +755,24 @@ class Shop:
         else:
             key = [(not stock[i], self.unit_price(int(i))) for i in ids]
         return ids[sorted(range(len(ids)), key=lambda j: key[j])] if len(ids) else ids
+
+
+def clean_filters(raw) -> dict:
+    """Filters from the browser, keeping only known keys with values of the right type."""
+    out: dict = {}
+    if not isinstance(raw, dict):
+        return out
+    for k, v in raw.items():
+        if k not in FILTER_KEYS or v in (None, "", False, 0):
+            continue
+        if k in ("veg", "in_stock"):
+            out[k] = True
+        elif k in ("min_price", "max_price"):
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 100_000:
+                out[k] = float(v)
+        elif isinstance(v, str):
+            out[k] = v[:80]
+    return out
 
 
 def mispriced(products) -> np.ndarray:
@@ -736,8 +819,11 @@ def load_shop(data: Path, catalog=None) -> Shop:
     try:
         qty, _ = db.read_inventory(conn, b.n_stores, len(b.products))
         rows = list(conn.execute("SELECT store_id, name, city FROM stores ORDER BY store_id"))
+        popular = [q for (q,) in conn.execute("SELECT query FROM search_sessions GROUP BY query "
+                                              "ORDER BY COUNT(*) DESC, query LIMIT 8")]
     finally:
         conn.close()
     shop = Shop(b, qty, {int(i): f"{n}, {c}" for i, n, c in rows}, _personas(b), catalog)
+    shop.popular = popular
     shop.metrics = load_metrics(data)
     return shop

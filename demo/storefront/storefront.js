@@ -204,6 +204,8 @@ function controller(root) {
         <button class="qr-link" data-act="ask_open">Open assistant</button></div>
       ${orderStrip()}
       <section class="qr-section"><div class="qr-section-h"><div><h2>Shop by category</h2></div></div><div class="qr-cats">${cats}</div></section>
+      ${(S.vocab?.collections || []).length ? `<section class="qr-section"><div class="qr-section-h"><div><h2>Collections</h2><p>groups of everyday items, put together for this demo</p></div></div>
+        <div class="qr-colls">${S.vocab.collections.map((c) => `<button class="qr-coll" data-act="collection" data-key="${esc(c.key)}"><b>${esc(c.title)}</b><small>${esc(c.note)}</small></button>`).join("")}</div></section>` : ""}
       ${d.viewed.length ? shelf({ title: "Recently viewed", note: "products you opened on this visit", products: d.viewed,
         action: '<button class="qr-link" data-act="clearviewed">Clear</button>' }) : ""}
       ${v.sections.map(shelf).join("")}`;
@@ -232,8 +234,15 @@ function controller(root) {
     return `<div class="qr-toolbar">
       <button class="qr-chip ${f.veg ? "qr-on" : ""}" data-act="toggle" data-f="veg">Veg only</button>
       ${kind === "category" ? `<button class="qr-chip ${f.in_stock ? "qr-on" : ""}" data-act="toggle" data-f="in_stock">In stock only</button>` : ""}
-      <button class="qr-chip ${f.max_price ? "qr-on" : ""}" data-act="toggle" data-f="max_price">Under ₹100</button>
-      ${catSel}${brandSel}<span class="qr-sp"></span>${sortSel}</div>`;
+      <button class="qr-chip ${f.max_price === 100 && !f.min_price ? "qr-on" : ""}" data-act="toggle" data-f="max_price">Under ₹100</button>
+      ${catSel}${priceSel(f)}${brandSel}<span class="qr-sp"></span>${sortSel}</div>`;
+  }
+  const BANDS = [[null, 50], [50, 100], [100, 200], [200, 500], [500, null]];
+  function priceSel(f) {
+    const cur = `${f.min_price || ""}-${f.max_price || ""}`;
+    const label = ([lo, hi]) => (lo && hi ? `₹${lo}–₹${hi}` : hi ? `Under ₹${hi}` : `Over ₹${lo}`);
+    return `<select class="qr-select" data-change="price" aria-label="Price"><option value="-">Any price</option>
+      ${BANDS.map((b) => { const v = `${b[0] || ""}-${b[1] || ""}`; return `<option value="${v}" ${v === cur ? "selected" : ""}>${label(b)}</option>`; }).join("")}</select>`;
   }
 
   function search(v) {
@@ -271,12 +280,15 @@ function controller(root) {
 
   function category(v) {
     const f = v.filters || {};
+    const n = (t) => (v.type_counts && t in v.type_counts ? `<small>${v.type_counts[t]}</small>` : "");
     const side = [`<button class="${f.type ? "" : "qr-on"}" data-act="ftype" data-type="">All ${esc(v.title)}</button>`]
-      .concat(v.types.map((t) => `<button class="${f.type === t ? "qr-on" : ""}" data-act="ftype" data-type="${esc(t)}">${esc(t)}</button>`)).join("");
-    return `<div class="qr-crumbs"><button data-act="home">Home</button> / ${esc(v.title)}</div>
+      .concat(v.types.map((t) => `<button class="${f.type === t ? "qr-on" : ""}" data-act="ftype" data-type="${esc(t)}">${esc(t)}${n(t)}</button>`)).join("");
+    const coll = v.page === "collection";
+    return `<div class="qr-crumbs"><button data-act="home">Home</button> / ${coll ? "Collections / " : ""}${esc(v.title)}</div>
       <div class="qr-catpage"><nav class="qr-side" aria-label="Product types">${side}</nav><div>
-        <h1 class="qr-h1">${esc(f.type || v.title)}</h1><div class="qr-count">${v.total} products · ${v.in_stock} in stock at this store</div>
-        ${filterBar(v, "category")}
+        <h1 class="qr-h1">${esc(f.type || v.title)}</h1><div class="qr-count">${coll ? `${esc(v.note)} · ${v.total} in stock at this store · a demo collection`
+          : `${v.total} products · ${v.in_stock} in stock at this store`}</div>
+        ${filterBar(v, coll ? "collection" : "category")}
         ${v.products.length ? `<div class="qr-grid">${v.products.map(card).join("")}</div>` : emptyState("No products match these filters", "", true)}
       </div></div>`;
   }
@@ -292,6 +304,8 @@ function controller(root) {
           <div class="qr-pdp-price">${rupees(p.price)}</div><div class="qr-pdp-unit">${rupees(v.unit_price)} per ${v.unit} · simulated price, inclusive of taxes in this demo</div>
           <div class="qr-stockline"><span class="qr-dot ${p.in_stock ? "" : "qr-red"}"></span>${p.in_stock ? (p.low_stock ? `Only ${p.left} left at this store` : "In stock at this store") : "Out of stock at this store"}</div>
           <div class="qr-pdp-buy"><span data-foot="${p.id}" data-p='${esc(JSON.stringify(lite))}'>${p.in_stock || cartQty(p.id) ? stepper(p) : ""}</span>${heart(p, true)}</div>
+          ${v.sizes.length ? `<div class="qr-note">Pack sizes</div><div class="qr-sizes">${v.sizes.map((x) => `<button class="qr-size ${x.current ? "qr-on" : ""}" ${x.current ? 'aria-current="true"' : `data-act="product" data-pid="${x.id}"`}>
+            <b>${esc(x.size)}</b><span>${rupees(x.price)}</span><small>${rupees(x.unit_price)}/${v.unit === "piece" ? "pc" : v.unit === "litre" ? "l" : "kg"}${x.in_stock ? "" : " · out of stock"}</small></button>`).join("")}</div>` : ""}
           ${others}
           <div class="qr-facts"><div class="qr-fact"><small>Category</small><b>${esc(p.category_display)}</b></div><div class="qr-fact"><small>Type</small><b>${esc(p.type)}</b></div>
             <div class="qr-fact"><small>Pack size</small><b>${esc(p.size)}</b></div><div class="qr-fact"><small>Delivery</small><b>~${S.data.meta.delivery_minutes} min (simulated)</b></div></div>
@@ -556,6 +570,8 @@ function controller(root) {
     const words = t.split(/\s+/);
     const hit = (s) => { const l = s.toLowerCase(); return words.every((w) => l.split(/[\s-]+/).some((x) => x.startsWith(w))); };
     const out = [];
+    v.categories.filter((c) => hit(c.display)).slice(0, 1).forEach((c) => out.push({ s: c.display, kind: "Category", key: c.key }));
+    (v.collections || []).filter((c) => hit(c.title)).slice(0, 1).forEach((c) => out.push({ s: c.title, kind: "Collection", key: c.key }));
     v.types.filter(hit).slice(0, 3).forEach((s) => out.push({ s, kind: "Product type" }));
     v.brands.filter(hit).slice(0, 2).forEach((s) => out.push({ s, kind: "Brand" }));
     v.titles.filter(hit).slice(0, 8 - out.length).forEach((s) => out.push({ s, kind: "Product" }));
@@ -568,13 +584,16 @@ function controller(root) {
     let html = "";
     if (!q.trim()) {
       html += recent.length ? `<div class="qr-suggest-h">Recent searches <button data-act="clearrecent">Clear</button></div><div class="qr-chips">${recent.map((r) => `<button class="qr-chip" data-act="search" data-q="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : "";
+      if (S.vocab?.popular?.length) html += `<div class="qr-suggest-h">Popular in the simulated search logs</div><div class="qr-chips">${S.vocab.popular.map((r) => `<button class="qr-chip" data-act="search" data-q="${esc(r)}">${esc(r)}</button>`).join("")}</div>`;
       html += `<div class="qr-suggest-h">Try</div><div class="qr-chips">${["doodh 1 litre", "amul buter 500g", "atta 5kg", "chips", "shampoo", "wireless earbuds"].map((r) => `<button class="qr-chip" data-act="search" data-q="${r}">${r}</button>`).join("")}</div>`;
     } else {
       const list = suggestions(q);
       const words = q.toLowerCase().trim().split(/\s+/);
       const mark = (s) => esc(s).replace(new RegExp("\\b(" + words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi"), "<mark>$1</mark>");
       html += `<button class="qr-suggest-item ${S.suggIdx === -1 ? "" : ""}" data-act="search" data-q="${esc(q)}"><span class="qr-sic">${SEARCH_ICON}</span>Search for “${esc(q)}”<span class="qr-kind">typos are fine</span></button>`;
-      html += list.map((x, n) => `<button class="qr-suggest-item ${n === S.suggIdx ? "qr-active" : ""}" data-act="search" data-q="${esc(x.s)}"><span class="qr-sic">${x.kind === "Brand" ? "B" : x.kind === "Product type" ? "#" : "•"}</span><span>${mark(x.s)}</span><span class="qr-kind">${x.kind}</span></button>`).join("");
+      const go = (x) => (x.kind === "Category" ? `data-act="sugg_nav" data-page="category" data-key="${esc(x.key)}"`
+        : x.kind === "Collection" ? `data-act="sugg_nav" data-page="collection" data-key="${esc(x.key)}"` : `data-act="search" data-q="${esc(x.s)}"`);
+      html += list.map((x, n) => `<button class="qr-suggest-item ${n === S.suggIdx ? "qr-active" : ""}" ${go(x)}><span class="qr-sic">${x.kind === "Brand" ? "B" : x.kind === "Product type" ? "#" : x.kind === "Category" || x.kind === "Collection" ? "▦" : "•"}</span><span>${mark(x.s)}</span><span class="qr-kind">${x.kind}</span></button>`).join("");
     }
     suggestEl.innerHTML = html;
     suggestEl.hidden = !html;
@@ -588,8 +607,8 @@ function controller(root) {
     renderMenu();
     refreshCartButton();
     const v = d.view;
-    const pages = { home, search, category, product, checkout, order, orders, wishlist, insights };
-    const key = v.page + "|" + (v.category || "") + "|" + (v.product?.id ?? "") + "|" + (v.order?.id || "");
+    const pages = { home, search, category, collection: category, product, checkout, order, orders, wishlist, insights };
+    const key = v.page + "|" + (v.category || v.collection || "") + "|" + (v.product?.id ?? "") + "|" + (v.order?.id || "");
     page.innerHTML = (pages[v.page] || home)(v);
     if (S.lastPage !== null && S.lastPage !== key) {   // new page, not a refresh: start at the top
       // Streamlit scrolls its main section, not the window, so scroll whichever ancestor actually scrolls
@@ -635,7 +654,13 @@ function controller(root) {
   });
   input.addEventListener("keydown", (e) => {
     const items = suggestions(input.value);
-    if (e.key === "Enter") { e.preventDefault(); runSearch(S.suggIdx >= 0 && items[S.suggIdx] ? items[S.suggIdx].s : input.value); input.blur(); }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const it = S.suggIdx >= 0 ? items[S.suggIdx] : null;
+      if (it && it.key) { S.sugg = false; renderSuggest(); input.value = ""; send("nav", { page: it.kind === "Category" ? "category" : "collection", key: it.key }); }
+      else runSearch(it ? it.s : input.value);
+      input.blur();
+    }
     else if (e.key === "ArrowDown") { e.preventDefault(); S.suggIdx = Math.min(items.length - 1, S.suggIdx + 1); renderSuggest(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); S.suggIdx = Math.max(-1, S.suggIdx - 1); renderSuggest(); }
     else if (e.key === "Escape") { S.sugg = false; renderSuggest(); input.blur(); }
@@ -668,6 +693,13 @@ function controller(root) {
     const v = S.data.view;
     const f = { ...(v.filters || {}) };
     if (sel.dataset.change === "sort") return send("refine", { sort: sel.value, filters: f });
+    if (sel.dataset.change === "price") {
+      const [lo, hi] = sel.value.split("-").map((x) => (x ? Number(x) : null));
+      delete f.min_price; delete f.max_price;
+      if (lo) f.min_price = lo;
+      if (hi) f.max_price = hi;
+      return send("refine", { sort: v.sort, filters: f });
+    }
     if (sel.value) f[sel.dataset.change] = sel.value; else delete f[sel.dataset.change];
     send("refine", { sort: v.sort, filters: f });
   });
@@ -683,6 +715,8 @@ function controller(root) {
       case "home": S.drawer = false; S.modal = null; send("nav", { page: "home" }); break;
       case "insights": S.menu = false; S.drawer = false; send("nav", { page: "insights" }); break;
       case "category": send("nav", { page: "category", key: el.dataset.key }); break;
+      case "collection": send("nav", { page: "collection", key: el.dataset.key }); break;
+      case "sugg_nav": S.sugg = false; renderSuggest(); input.value = ""; input.blur(); send("nav", { page: el.dataset.page, key: el.dataset.key }); break;
       case "product": S.drawer = false; S.chat = false; send("nav", { page: "product", id: pid }); break;
       case "search": runSearch(el.dataset.q); break;
       case "clear": input.value = ""; input.focus(); $(".qr-search-clear").hidden = true; S.sugg = true; renderSuggest(); break;
@@ -707,7 +741,10 @@ function controller(root) {
       case "menu": if (!e.target.closest(".qr-menu")) { S.menu = !S.menu; renderMenu(); } break;
       case "persona": S.menu = false; send("set_persona", { persona: el.dataset.persona }); break;
       case "scroll": { const t = el.parentElement.querySelector(".qr-shelf-track"); t.scrollBy({ left: Number(el.dataset.dir) * t.clientWidth * 0.8, behavior: "smooth" }); break; }
-      case "toggle": { const f = { ...(v.filters || {}) }; const k = el.dataset.f; if (f[k]) delete f[k]; else f[k] = k === "max_price" ? 100 : true; send("refine", { sort: v.sort, filters: f }); break; }
+      case "toggle": { const f = { ...(v.filters || {}) }; const k = el.dataset.f;
+        if (k === "max_price") { const on = f.max_price === 100 && !f.min_price; delete f.min_price; delete f.max_price; if (!on) f.max_price = 100; }
+        else if (f[k]) delete f[k]; else f[k] = true;
+        send("refine", { sort: v.sort, filters: f }); break; }
       case "ftype": { const f = { ...(v.filters || {}) }; if (el.dataset.type) f.type = el.dataset.type; else delete f.type; send("refine", { sort: v.sort, filters: f }); break; }
       case "clearfilters": send("refine", { sort: v.sort, filters: {} }); break;
       case "relevance": send("refine", { sort: "relevance", filters: v.filters || {} }); break;
