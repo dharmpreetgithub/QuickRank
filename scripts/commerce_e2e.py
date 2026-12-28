@@ -19,7 +19,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-IGNORED = ("metrics config", "ERR_TUNNEL_CONNECTION_FAILED", "Failed to load resource", "deactivating metrics")
+IGNORED = ("metrics config", "Failed to post metrics", "ERR_TUNNEL_CONNECTION_FAILED", "Failed to load resource",
+           "deactivating metrics")
 KEY = "quickrank.visit.v1"
 
 
