@@ -91,7 +91,8 @@ up to 2 CPU cores. It puts an app to sleep after 12 hours without visitors; the 
 | Model files | release `artifacts-v2`, downloaded on first start and checked against its SHA-256 | same release, baked into the image |
 | Catalog engine | `LiteCatalogEngine` (`quickrank/serving/catalog_lite.py`) | `CatalogEngine` |
 | Dark store (simulated) | the same `SearchEngine`: query understanding, personas, stock-aware ranking, substitutes | same |
-| Stock changes | per visitor, in memory, never saved | sandboxed demo token or `inventory:write` events |
+| Stock changes | per visitor: a demo order takes its items out of that visitor's view of the store, cancelling puts them back; the shared stock is never written | sandboxed demo token or `inventory:write` events |
+| Visitor state | cart, wishlist, recently viewed, demo orders, store and shopper kept in the browser's `localStorage` and re-validated by Python on the next visit (chat and assistant proposals are never saved) | n/a |
 | API, auth, rate limits, Prometheus metrics, Redis cache | not exposed | yes |
 
 `LiteCatalogEngine` reuses `serving_features`, `rrf`, the `BM25Index` object, the FAISS index and the

@@ -103,7 +103,8 @@ def test_demo_order_keeps_nothing_shipped_in_the_cart(shop):
     pid = in_stock_pid(shop)
     shop.set_qty(s, pid, 1)
     shop.handle(s, {"type": "place_order"})
-    assert s.route == {"page": "order"} and s.order["id"].startswith("QR-DEMO-")
+    assert s.route == {"page": "order", "id": s.order["id"], "just_placed": True}
+    assert s.order["id"].startswith("QR-DEMO-")
     assert s.cart == {} and shop.page(s)["order"]["total"] == s.order["total"]
 
 

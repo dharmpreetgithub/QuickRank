@@ -68,7 +68,8 @@ def _code_bytes(rel: str) -> bytes:
 
 
 BUILD = hashlib.sha256(b"".join(_code_bytes(f) for f in _CODE)).hexdigest()[:12]
-PAGES_UNCACHED = ("checkout", "order", "insights")   # cheap, and must reflect the cart right now
+STOCK_EVENTS = ("place_order", "cancel_order", "reorder", "restore", "forget")
+PAGES_UNCACHED = ("checkout", "order", "orders", "wishlist", "insights")   # cheap, and must reflect the cart right now
 
 st.set_page_config(page_title="QuickRank · groceries in minutes (demo)", page_icon="🛒", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -144,8 +145,10 @@ def payload(sh, sess) -> dict:
         "meta": {"build": BUILD, "stores": sh.store_meta, "delivery_minutes": DELIVERY_MINUTES, "n_products": sh.n_shown,
                  "mem": _memory(),
                  "personas": {k: {"label": v["label"], "purchases": v["purchases"]} for k, v in sh.personas.items()}},
-        "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent)},
+        "state": {"store": sess.store, "persona": sess.persona, "recent": list(sess.recent), "restored": sess.restored},
         "cart": sh.cart_view(sess), "cart_qty": {str(k): v for k, v in sess.cart.items()},
+        "wishlist": list(sess.wishlist), "viewed": sh.cards(sess.viewed, sess), "orders_brief": sh.orders_brief(sess),
+        "snapshot": sh.snapshot(sess) if sess.restored else None, "now": sh.clock(),
         "view": page,
         "chat": st.session_state.get("qr_chat", [])[-24:],
         "chat_pending": bool(assistant(sh, sess).state.pending),
@@ -201,7 +204,12 @@ def main():
                 assistant(sh, sess).tools.cancel_pending()
                 assistant(sh, sess).state.pending = None
             else:
+                if evt.get("type") == "forget":                # nothing of the old visit survives, chat included
+                    st.session_state.qr_chat = []
+                    st.session_state.pop("qr_assistant", None)
                 st.session_state.qr_toast = sh.handle(sess, evt)
+                if evt.get("type") in STOCK_EVENTS:              # stock or orders changed: cached pages are stale
+                    st.session_state.qr_views = {}
         except ValueError as e:
             st.session_state.qr_toast = str(e)[:1].upper() + str(e)[1:]
         except (KeyError, TypeError, IndexError):

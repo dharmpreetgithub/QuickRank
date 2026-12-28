@@ -1,0 +1,82 @@
+# Product roadmap: from search demo to a complete quick-commerce storefront
+
+Started 28 Dec 2026 from `main` at `ea04f28`. Every milestone is its own pull request into `main` and stays
+unmerged until the owner approves it. The live app keeps serving `main` and release `artifacts-v2` throughout;
+`artifacts-v3` is not published; no paid service or LLM provider is added.
+
+## Audit (Phase 1)
+
+### What already worked (verified on the live app, desktop and mobile)
+
+| Area | Existing |
+|---|---|
+| Home | bestsellers, "Picked for you" (personalised LambdaMART), budget picks, 12 category shelves; switcher for 24 simulated stores and 3 demo shoppers |
+| Search | typo, Hinglish and pack-size understanding; BM25F + two-tower hybrid retrieval, IPW LambdaMART, stock-aware ranking; substitutes for sold-out exact matches; suggestions; recent searches; 4 sorts; veg / in stock / brand / type / under ₹100 filters; real Amazon ESCI results (view only) |
+| Category, product | type rail with filters; product page with unit price, stock line, other stores, substitutes, similar items |
+| Cart, checkout | stock-capped steppers, swap for items unavailable at the store, free delivery from ₹199, one-screen demo checkout |
+| Assistant | rule-based planner, typed tools, exact-proposal confirmation, dietary safety, blind-evaluated |
+
+### Gaps, by priority
+
+| P | Gap | Milestone |
+|---|---|---|
+| P0 | only the last order was kept: no history, tracking, reorder or cancel | M1 |
+| P0 | ordering did not change stock (buy the last 2 units, still "2 left") | M1 |
+| P0 | a reload lost the cart, store, recent items | M1 |
+| P0 | no wishlist, no recently viewed products | M1 |
+| P0 | no offers; checkout had no delivery slot or address | M1 |
+| P0 | changing page on a long page kept the old scroll position (Streamlit scrolls its main section, not the window) | M1 (found by the new browser test) |
+| P1 | no subcategory rail on category pages beyond types, no collections, price filter fixed at ₹100, no other pack sizes on the product page | M2 |
+| P1 | no co-purchase recommendations | M3 |
+| P1 | weakest query segment: category-style queries, NDCG@10 0.575 vs 0.823 overall (sim); no storefront latency benchmark | M3 |
+| P2 | assistant: quantity/pack-size phrasing is the largest error class (23 turns, blind set 5); mid-conversation diet statements re-run the last search without an acknowledgement; no wishlist, reorder or order-status tools | M4 |
+| P2 | no browser tests in CI; event validation spread over one handler | M5 |
+
+### Data integrity rules for all milestones
+
+- The dark-store catalogue is fully simulated (fictional brands, prices, stock, shoppers). The Amazon catalogue is
+  real but has no prices or images. Neither has photos, ingredients, nutrition or reviews, so none are shown.
+- Offers are rule-based demo coupons written for this project and labelled simulated. There are no per-product
+  discounts or "MRP" strike-through prices, because there is no MRP data to compare against.
+- ML changes are benchmarked on the held-out simulated sessions against the current baseline, with paired bootstrap,
+  and use `artifacts-v2` at query or serve time (no retraining, no new release).
+
+## Milestones
+
+| | Scope | Estimate | Status |
+|---|---|---|---|
+| M1 Commerce core | wishlist, recently viewed, order history, simulated tracking, cancel, reorder, stock taken by orders, simulated coupons, delivery slots, demo addresses, visit saved across reloads | ~1 day | done, PR open |
+| M2 Discovery | subcategory rail and collections, price range and brand filters, other pack sizes, richer suggestions | 0.5–1 day | next |
+| M3 Intelligence | co-purchase recommender from the simulated logs, category-query fix, latency benchmark (p50/p95), all against the v2 baseline | ~1 day | |
+| M4 Assistant | quantity and pack-size phrasing, diet acknowledgements, reorder / wishlist / order-status tools through the existing confirmation, a new independent blind set | ~1 day | |
+| M5 Hardening | event validation layer and state caps, headless browser tests in CI, docs | ~0.5 day | |
+
+## M1 Commerce core: what changed
+
+- **Orders** (`quickrank/storefront/orders.py`). A demo order keeps its items, bill, address and slot. Tracking is a
+  fixed timeline from the order time (express: packed at +2 min, out at +5, delivered at +10) or from the booked
+  slot. The browser shows the stage "now" is in and moves on by itself. An order can be cancelled until it is out
+  for delivery; "Order these again" adds what the store still has. The newest 10 orders are kept.
+- **Stock.** A demo order takes its items out of that visitor's view of the store (`Shop.left`, `Shop.stock_left`);
+  cancelling puts them back. The shared stock array is never written, so one visitor cannot change another's store.
+  The storefront, search ranking, substitutes and the assistant's tools all read the same per-visitor stock.
+- **Offers** (`quickrank/storefront/offers.py`): WELCOME50 (₹50 off a first demo order of ₹249+), SAVE10 (10% off
+  ₹499+, up to ₹75), FRESH15 (15% off fruits & vegetables worth ₹149+, up to ₹40). Each offer shows why it does or
+  doesn't apply and how much more to add. The bill is items − coupon + delivery fee; free delivery is judged on the
+  items total.
+- **Checkout**: two fixed demo addresses in the store's city (the demo never asks for a real one), express or one of
+  the next three hourly slots (validated again when the order is placed), offers, bill, and a sticky pay bar on
+  phones.
+- **Wishlist and recently viewed**: a heart on every card and on the product page; a wishlist page; a "Recently
+  viewed" shelf on home and product pages.
+- **Saved visit.** The browser keeps a snapshot (cart, wishlist, recently viewed, recent searches, store, shopper,
+  coupon, orders) in `localStorage`. On a new session it is sent to Python once, and Python treats it as untrusted.
+  Products and stores must exist and be listed, quantities are capped by stock, and order bills are recomputed from
+  the catalogue: a coupon is kept only if its rule holds for those items. A 200-case fuzz test feeds random
+  structures. Chat history and assistant proposals are never saved, so a reload cannot carry a confirmation token.
+  "Forget this visit" in the shopper menu clears it.
+- **Scroll fix**: opening a page now starts at the top. Before, Streamlit's scrolling section kept the old position.
+
+Validation: 545 unit and integration tests pass, including 17 new commerce tests (one runs 200 random restore snapshots).
+`scripts/commerce_e2e.py` runs 32 browser checks at 1280 px and 390 px, and `scripts/storefront_e2e.py` runs 56,
+all with no JavaScript errors. Payload overhead for a session with 10 orders of 30 lines is under 1 ms.
