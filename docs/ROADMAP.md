@@ -102,7 +102,7 @@ JavaScript errors.
 
 ## M4 Assistant: what changed
 
-- **Order status, reorder, wishlist.** Two read-only tools,  and , back three intents:
+- **Order status, reorder, wishlist.** Two read-only tools, `get_orders` and `get_wishlist`, back three intents:
   "where is my order" / "mera order kahan hai" (status, with simulated tracking), "order it again" / "reorder" /
   "pichla order dobara", and "show my wishlist" / "add my wishlist to cart". Reordering and adding the wishlist
   are ordinary proposals: capped by stock, checked against the veg setting, and nothing changes until "yes".
