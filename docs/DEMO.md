@@ -151,6 +151,15 @@ comes from building the on-disk BM25 and Arrow files once. The demo never import
 Not measured: Streamlit Community Cloud's own memory accounting and disk space (the release needs about
 2.5 GB unpacked); the deployed app has run there, which shows both were sufficient in practice.
 
+## Code updates under a running app
+
+Streamlit Community Cloud pulls new commits into a running app and re-runs the script, but modules imported
+earlier stay loaded. After the merge of #13–#17 that made new app code run against the old `Session` class
+(`AttributeError: 'Session' object has no attribute 'restored'`) until the process restarted. The app now drops
+every `quickrank` module when any file under `quickrank/` changed (`_fresh_quickrank_modules`), keys the shop
+cache on all of that code, and replaces session objects built by the old classes; the visitor's browser snapshot
+restores the visit.
+
 ## First start is crash-safe and runs once
 
 The first start downloads the release and builds three small on-disk indexes (an Arrow copy of the product
