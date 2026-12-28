@@ -30,7 +30,7 @@ unmerged until the owner approves it. The live app keeps serving `main` and rele
 | P1 | no co-purchase recommendations | M3 |
 | P1 | weakest query segment: category-style queries, NDCG@10 0.575 vs 0.823 overall (sim); no storefront latency benchmark | M3 |
 | P2 | assistant: quantity/pack-size phrasing is the largest error class (23 turns, blind set 5); mid-conversation diet statements re-run the last search without an acknowledgement; no wishlist, reorder or order-status tools | M4 |
-| P2 | no browser tests in CI; event validation spread over one handler | M5 |
+| P2 | event validation spread over one handler; the CI browser test covered the original storefront only (correction: the first version of this audit said there were no browser tests in CI, but `scripts/storefront_e2e.py` already ran there) | M5 |
 
 ### Data integrity rules for all milestones
 
@@ -49,7 +49,7 @@ unmerged until the owner approves it. The live app keeps serving `main` and rele
 | M2 Discovery | collections, type counts on the subcategory rail, price bands, other pack sizes, category / collection / popular suggestions | 0.5–1 day | done, PR open (stacked on M1) |
 | M3 Intelligence | romanisation variants in query understanding (shipped, +0.0045 NDCG@10), category-query and co-purchase experiments (measured, not shipped), latency benchmark, Amazon result cache | ~1 day | done, PR open (stacked on M2); [docs/M3_INTELLIGENCE.md](M3_INTELLIGENCE.md) |
 | M4 Assistant | diet acknowledgements, order-status / reorder / wishlist through the existing confirmation, accurate answer on discounts; quantity phrasing and a new blind set not done | ~1 day | done (partly), PR open (stacked on M3) |
-| M5 Hardening | event validation layer and state caps, headless browser tests in CI, docs | ~0.5 day | next |
+| M5 Hardening | commerce and discovery browser tests added to CI; browser filters validated (`clean_filters`, M2); restore input fuzzed (M1); state caps on wishlist, viewed, orders, recent searches | ~0.5 day | done, PR open (stacked on M4) |
 
 ## M1 Commerce core: what changed
 
@@ -122,3 +122,13 @@ changes nothing (35 checks at 1280 and 390 px).
 **Not done.** Quantity and pack-size phrasing is still the largest error class (23 turns in final5). The new
 intents have not been through an independent blind set. Earlier rounds used a separate agent to write those
 sets, and that needs your go-ahead.
+
+## M5 Hardening
+
+- The CI `demo` job already ran `scripts/storefront_e2e.py` in headless Chrome against the real release, at desktop and
+  phone widths. It now also runs `scripts/commerce_e2e.py` and `scripts/discovery_e2e.py` at both widths, so every
+  new flow is browser-tested on every pull request.
+- Input from the browser is now checked in these places: filters (`clean_filters`), product ids (`Shop._pid`),
+  coupon codes, delivery slots (checked again when the order is placed), addresses, order ids, and the saved-visit
+  snapshot (`Shop.restore`, fuzzed with 200 random structures).
+- State caps: wishlist 50, recently viewed 12, demo orders 10, recent searches 8, chat 40 messages, snapshot 64 kB.

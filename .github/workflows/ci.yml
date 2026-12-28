@@ -82,10 +82,14 @@ jobs:
         run: |
           pip install playwright==1.63.0
           export CHROME="$(command -v google-chrome || command -v chromium)"
-          streamlit run demo/streamlit_app.py --server.port 8702 --server.headless true > streamlit.log 2>&1 &
+          streamlit run demo/streamlit_app.py --server.port 8702 --server.headless true --browser.gatherUsageStats false > streamlit.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://localhost:8702/_stcore/health && break; sleep 2; done
           python scripts/storefront_e2e.py http://localhost:8702 --width 1280 --shots shots
           python scripts/storefront_e2e.py http://localhost:8702 --width 375 --shots shots
+          python scripts/commerce_e2e.py http://localhost:8702 --width 1280 --shots shots
+          python scripts/commerce_e2e.py http://localhost:8702 --width 375 --shots shots
+          python scripts/discovery_e2e.py http://localhost:8702 --width 1280 --shots shots
+          python scripts/discovery_e2e.py http://localhost:8702 --width 375 --shots shots
       - name: Storefront screenshots
         if: always()
         uses: actions/upload-artifact@v4
