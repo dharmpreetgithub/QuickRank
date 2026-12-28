@@ -9,8 +9,10 @@ LambdaMART for the individual shopper, and never shows what the shopper's dark s
 The same retrieval-and-ranking stack is evaluated on **real Amazon search data** (1.2M products, human
 relevance labels) and built as a FastAPI service (implemented and CI-tested in Docker, not publicly deployed) with a
 public Streamlit demo: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app. The demo is a quick-commerce
-storefront (search, categories, cart, store switching, demo checkout) where every search runs the real
-models; prices, stock and stores are simulated and labelled so ([docs/DEMO.md](docs/DEMO.md)).
+storefront (search, categories, cart, wishlist, store switching, demo checkout with slots and simulated coupons,
+order history with simulated tracking, cancel and reorder, a visit that survives a reload) where every search
+runs the real models; prices, stock, stores, offers and delivery are simulated and labelled so
+([docs/DEMO.md](docs/DEMO.md), roadmap in [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 It also has a **grounded shopping assistant** ("breakfast for 4 under ₹300", "make it 400", "no eggs, veg only",
 "add 1 milk and 1 bread", "no I meant the other one", "bread 2 kar do") that understands the request, resolves it
@@ -126,6 +128,7 @@ quickrank/
   text/            normalisation, SymSpell, query understanding
   data/            dark-store world simulator, click model, pack pricing, catalogue checks
   storefront/      shop logic shared by the demo, the API and the assistant: pages, cart, stores, demo orders
+                   (orders.py: slots, tracking), simulated coupons (offers.py)
   assistant/       shopping assistant: tools, planners (rules, optional LLM), grounding, benchmarks
   serving/         FastAPI app, catalog engine, auth, cache (L1 + Redis), inventory stream, metrics, demo UI
   engine.py        query → retrieval → features → model → business rules (shared offline/online)

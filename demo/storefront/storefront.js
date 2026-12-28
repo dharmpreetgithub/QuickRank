@@ -21,11 +21,18 @@ const CART_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" s
 const SPARK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>';
 const ASK_EXAMPLES = ["Breakfast for a family of four under ₹300", "Ingredients for paneer butter masala",
   "Find a shampoo under ₹200", "A healthy alternative to chips", "doodh aur bread 100 ke andar"];
+const HEART = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.7 3.6 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.4 0 5.6 3.2 4.3 6.6-1.8 4.8-9.3 9.4-9.3 9.4z" fill="var(--qr-heart-fill, none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+const STORE_KEY = "quickrank.visit.v1";      // this browser's demo state (cart, wishlist, orders); never sent anywhere else
 const CLOCK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const rupees = (n) => "₹" + (Math.round(n * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const icon = (cat) => ICONS[cat] || ICONS.staples;
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const dayLabel = (t) => { const d = new Date(t * 1000), n = new Date(); const same = d.toDateString() === n.toDateString();
+  return same ? "Today" : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
+function storeGet() { try { return JSON.parse(window.localStorage.getItem(STORE_KEY) || "null"); } catch (e) { return null; } }
+function storeSet(v) { try { if (v === null) window.localStorage.removeItem(STORE_KEY); else window.localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch (e) { /* storage blocked: the visit just isn't kept */ } }
 
 function controller(root) {
   const S = { data: null, vocab: null, seq: Date.now(), pending: 0, price: {}, drawer: false, modal: null, menu: false, sugg: false,
@@ -140,24 +147,30 @@ function controller(root) {
     S.price[p.id] = p.price;
     const lite = { id: p.id, in_stock: p.in_stock, left: p.left, title: p.title };
     return `<article class="qr-card ${p.in_stock ? "" : "qr-oos"}">
-      <button class="qr-card-img qr-t-${esc(p.category)}" data-art="${esc(p.type_key)}" data-act="product" data-pid="${p.id}" aria-label="${esc(p.title)}">
+      <div class="qr-card-media"><button class="qr-card-img qr-t-${esc(p.category)}" data-art="${esc(p.type_key)}" data-act="product" data-pid="${p.id}" aria-label="${esc(p.title)}">
         ${productArt(p)}
         <span class="qr-veg ${p.veg ? "" : "qr-nonveg"}" title="${p.veg ? "Vegetarian" : "Non-vegetarian"}"></span>
         ${p.low_stock && p.in_stock ? `<span class="qr-badge qr-badge-low">Only ${p.left} left</span>` : ""}
         ${p.in_stock ? "" : '<span class="qr-oos-tag">Out of stock here</span>'}
         <span class="qr-brandtag">${esc(p.brand)}</span>
-      </button>
+      </button>${heart(p)}</div>
       <button class="qr-card-title" data-act="product" data-pid="${p.id}">${esc(p.title)}</button>
       <div class="qr-card-size">${esc(p.size)}</div>
       <div class="qr-card-foot"><span class="qr-price">${rupees(p.price)}</span>
         <span data-foot="${p.id}" data-p='${esc(JSON.stringify(lite))}'>${stepper(p)}</span></div>
     </article>`;
   }
+  const wished = (pid) => (S.data?.wishlist || []).includes(Number(pid));
+  function heart(p, big = false) {
+    const on = wished(p.id);
+    return big ? `<button class="qr-secondary qr-wish-big ${on ? "qr-on" : ""}" data-act="wish" data-pid="${p.id}" aria-pressed="${on}">${HEART}<span>${on ? "Saved to wishlist" : "Save to wishlist"}</span></button>`
+      : `<button class="qr-heart ${on ? "qr-on" : ""}" data-act="wish" data-pid="${p.id}" aria-pressed="${on}" aria-label="${on ? "Remove from" : "Save to"} wishlist: ${esc(p.title)}">${HEART}</button>`;
+  }
   function shelf(sec) {
     if (!sec.products.length) return "";
     return `<section class="qr-section">
       <div class="qr-section-h"><div><h2>${esc(sec.title)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ""}</div>
-        ${sec.category ? `<button class="qr-link" data-act="category" data-key="${esc(sec.category)}">See all</button>` : ""}</div>
+        ${sec.category ? `<button class="qr-link" data-act="category" data-key="${esc(sec.category)}">See all</button>` : ""}${sec.action || ""}</div>
       <div class="qr-shelf"><button class="qr-arrow qr-prev" data-act="scroll" data-dir="-1" aria-label="Scroll left">‹</button>
         <div class="qr-shelf-track">${sec.products.map(card).join("")}</div>
         <button class="qr-arrow qr-next" data-act="scroll" data-dir="1" aria-label="Scroll right">›</button></div>
@@ -189,8 +202,21 @@ function controller(root) {
       </div>
       <div class="qr-askstrip">${SPARK}<b>Ask QuickRank</b><div class="qr-chips">${ASK_EXAMPLES.slice(0, 3).map((x) => `<button class="qr-chip" data-act="ask_example" data-q="${esc(x)}">${esc(x)}</button>`).join("")}</div>
         <button class="qr-link" data-act="ask_open">Open assistant</button></div>
+      ${orderStrip()}
       <section class="qr-section"><div class="qr-section-h"><div><h2>Shop by category</h2></div></div><div class="qr-cats">${cats}</div></section>
+      ${d.viewed.length ? shelf({ title: "Recently viewed", note: "products you opened on this visit", products: d.viewed,
+        action: '<button class="qr-link" data-act="clearviewed">Clear</button>' }) : ""}
       ${v.sections.map(shelf).join("")}`;
+  }
+  function orderStrip() {
+    const o = S.data.orders_brief?.[0];
+    if (!o) return "";
+    const st = liveStatus(o);
+    const active = !["delivered", "cancelled"].includes(st.key);
+    return `<button class="qr-orderstrip ${active ? "qr-active" : ""}" data-act="order" data-oid="${esc(o.id)}">
+      <span class="qr-clock">${CLOCK}</span><span><b>${active ? st.label : "Your last demo order"}</b>
+      <small>${esc(o.id)} · ${o.n_items} item${o.n_items > 1 ? "s" : ""} · ${rupees(o.total)} · ${active ? etaText(o, st) : st.label.toLowerCase()} · simulated</small></span>
+      <span class="qr-link">${active ? "Track" : "View"}</span></button>`;
   }
 
   function filterBar(v, kind) {
@@ -265,34 +291,105 @@ function controller(root) {
         <div><div class="qr-pdp-brand">${esc(p.brand)}</div><h1>${esc(p.title)}</h1><div class="qr-card-size">${esc(p.size)} · ${p.veg ? "Vegetarian" : "Non-vegetarian"}</div>
           <div class="qr-pdp-price">${rupees(p.price)}</div><div class="qr-pdp-unit">${rupees(v.unit_price)} per ${v.unit} · simulated price, inclusive of taxes in this demo</div>
           <div class="qr-stockline"><span class="qr-dot ${p.in_stock ? "" : "qr-red"}"></span>${p.in_stock ? (p.low_stock ? `Only ${p.left} left at this store` : "In stock at this store") : "Out of stock at this store"}</div>
-          <div class="qr-pdp-buy"><span data-foot="${p.id}" data-p='${esc(JSON.stringify(lite))}'>${p.in_stock || cartQty(p.id) ? stepper(p) : ""}</span></div>
+          <div class="qr-pdp-buy"><span data-foot="${p.id}" data-p='${esc(JSON.stringify(lite))}'>${p.in_stock || cartQty(p.id) ? stepper(p) : ""}</span>${heart(p, true)}</div>
           ${others}
           <div class="qr-facts"><div class="qr-fact"><small>Category</small><b>${esc(p.category_display)}</b></div><div class="qr-fact"><small>Type</small><b>${esc(p.type)}</b></div>
             <div class="qr-fact"><small>Pack size</small><b>${esc(p.size)}</b></div><div class="qr-fact"><small>Delivery</small><b>~${S.data.meta.delivery_minutes} min (simulated)</b></div></div>
           <div class="qr-note">Product photo not available in the dataset; the picture is an illustration of the product type.</div></div></div>
       ${v.substitutes.length ? `<section class="qr-section"><div class="qr-section-h"><div><h2>In-stock alternatives</h2><p>chosen by QuickRank's substitution model for this store</p></div></div><div class="qr-grid">${v.substitutes.map(card).join("")}</div></section>` : ""}
-      ${v.similar.length ? shelf({ title: `More ${p.type.toLowerCase()} in stock`, products: v.similar }) : ""}`;
+      ${v.similar.length ? shelf({ title: `More ${p.type.toLowerCase()} in stock`, products: v.similar }) : ""}
+      ${shelf({ title: "Recently viewed", products: S.data.viewed.filter((x) => x.id !== p.id) })}`;
   }
 
   function checkout(v) {
     const c = S.data.cart;
     const store = S.data.meta.stores.find((s) => s.id === S.data.state.store);
     if (!c.count) return emptyState("Your cart is empty", "Add something first.", false, true);
+    const slotBtn = (x) => `<button class="qr-slot ${x.id === v.slot ? "qr-on" : ""}" data-act="slot" data-slot="${esc(x.id)}" aria-pressed="${x.id === v.slot}">
+        <b>${x.kind === "express" ? "Express" : `${dayLabel(x.start)}, ${hhmm(x.start)}–${hhmm(x.end)}`}</b>
+        <small>${x.kind === "express" ? `~${S.data.meta.delivery_minutes} min` : "scheduled slot"}</small></button>`;
+    const addr = v.addresses.map((a) => `<button class="qr-slot ${a.id === v.address ? "qr-on" : ""}" data-act="addr" data-addr="${a.id}" aria-pressed="${a.id === v.address}"><b>${esc(a.label)}</b><small>${esc(a.line)}</small></button>`).join("");
+    const na = c.items.filter((i) => !i.available).length;
     return `<div class="qr-crumbs"><button data-act="home">Home</button> / Checkout</div><h1 class="qr-h1">Checkout</h1>
       <div class="qr-checkout"><div style="display:flex;flex-direction:column;gap:12px">
-        <div class="qr-demo-note"><b>This is a demo.</b> No order is sent to a store, no payment is taken and nothing is delivered.</div>
-        <div class="qr-box"><b>Delivering from</b><div class="qr-count">${esc(store.name)}, ${esc(store.city)} · ~${S.data.meta.delivery_minutes} min (simulated)</div></div>
-        <div class="qr-box">${c.items.filter((i) => i.available).map(lineItem).join("")}</div></div>
+        <div class="qr-demo-note"><b>This is a demo.</b> No order is sent to a store, no payment is taken and nothing is delivered. Slots, addresses, offers and tracking are simulated.</div>
+        <div class="qr-box"><b>Deliver to</b> <small class="qr-count">demo addresses only; the demo never asks for yours</small><div class="qr-slots">${addr}</div></div>
+        <div class="qr-box"><b>Delivery time</b> <small class="qr-count">from ${esc(store.name)}, ${esc(store.city)}</small><div class="qr-slots">${v.slots.map(slotBtn).join("")}</div></div>
+        <div class="qr-box"><b>${c.count} item${c.count > 1 ? "s" : ""}</b>${na ? `<div class="qr-line-sub" style="color:var(--qr-danger)">${na} unavailable item${na > 1 ? "s stay" : " stays"} in your cart and won't be ordered.</div>` : ""}
+          ${c.items.filter((i) => i.available).map(lineItem).join("")}</div></div>
+        <div style="display:flex;flex-direction:column;gap:12px">${offersBox(c)}
         <div class="qr-box">${bill(c)}<button class="qr-primary" style="margin-top:14px" data-act="place"><span>${rupees(c.total)}</span><span>Place demo order ›</span></button>
-          <p class="qr-note">Payment is not supported in this demo.</p></div></div>`;
+          <p class="qr-note">Payment is not supported in this demo.</p></div></div></div>
+      <div class="qr-paybar"><span><b>${rupees(c.total)}</b><small>${c.discount ? `you save ${rupees(c.discount)} · ` : ""}demo order</small></span><button class="qr-primary" data-act="place">Place demo order ›</button></div>`;
+  }
+  function offersBox(c) {
+    const cur = c.coupon;
+    const row = (o) => `<div class="qr-offer ${o.eligible ? "" : "qr-offer-off"}"><div><b>${esc(o.code)}</b> · ${esc(o.title)}
+        <div class="qr-line-sub">${o.eligible ? esc(o.rule) : esc(o.reason[0].toUpperCase() + o.reason.slice(1))}</div></div>
+      ${cur && cur.code === o.code ? '<button class="qr-link" data-act="coupon" data-code="">Remove</button>'
+        : `<button class="qr-link" data-act="coupon" data-code="${esc(o.code)}" ${o.eligible ? "" : "disabled"}>Apply</button>`}</div>`;
+    return `<div class="qr-box"><b>Offers</b> <span class="qr-tag-sim">SIMULATED</span>
+      ${cur ? `<div class="qr-applied ${cur.eligible ? "" : "qr-warn"}">${cur.eligible ? `${esc(cur.code)} applied: you save ${rupees(cur.discount)}` : `${esc(cur.code)} does not apply yet: ${esc(cur.reason)}`}</div>` : ""}
+      ${c.offers.map(row).join("")}
+      <form class="qr-coupon-form" data-form="coupon"><input class="qr-input" name="code" maxlength="20" placeholder="Have a demo code?" aria-label="Coupon code" autocomplete="off"><button class="qr-secondary" type="submit">Apply</button></form>
+      <p class="qr-note">Demo coupons written for this project. No retailer offers them.</p></div>`;
   }
 
+  // tracking is a fixed timeline (server-computed epochs); the browser only decides which stage "now" is in
+  const nowS = () => Date.now() / 1000 + (S.clockSkew || 0);
+  function liveStatus(o) {
+    const st = o.status;
+    if (st.key === "cancelled") return { key: "cancelled", label: "Cancelled", can_cancel: false, stages: st.stages };
+    const t = nowS();
+    const reached = st.stages.filter((x) => x.at <= t);
+    const cur = reached.length ? reached[reached.length - 1] : st.stages[0];
+    const out = st.stages.find((x) => x.key === "out");
+    return { key: cur.key, label: cur.label, can_cancel: st.can_cancel && t < out.at, stages: st.stages };
+  }
+  function etaText(o, st) {
+    const del = st.stages[st.stages.length - 1].at;
+    const m = Math.max(1, Math.round((del - nowS()) / 60));
+    return o.slot.kind === "express" ? `arriving in ~${m} min` : `slot ${hhmm(o.slot.start)}–${hhmm(o.slot.end)}`;
+  }
   function order(v) {
     const o = v.order;
-    return `<div class="qr-order"><div class="qr-tick"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-      <h2 style="margin:0 0 4px">Demo order placed</h2><p class="qr-count">${esc(o.id)} · ${o.items.length} item${o.items.length > 1 ? "s" : ""} · ${rupees(o.total)} from ${esc(o.store)}</p>
-      <div class="qr-demo-note" style="margin:16px 0;text-align:left">Nothing was ordered or charged. QuickRank is a search and ranking demo; there is no payment, store or delivery integration.</div>
-      <button class="qr-secondary" data-act="home">Continue shopping</button></div>`;
+    const st = liveStatus(o);
+    const steps = st.stages.map((x) => {
+      const done = st.key !== "cancelled" && x.at <= nowS();
+      return `<li class="${done ? "qr-done" : ""} ${x.key === st.key ? "qr-cur" : ""}"><span class="qr-dotstep"></span><div><b>${esc(x.label)}</b><small>${done ? hhmm(x.at) : (st.key === "cancelled" ? "—" : `expected ${hhmm(x.at)}`)}</small></div></li>`;
+    }).join("");
+    const head = v.just_placed && st.key !== "cancelled" ? "Demo order placed" : (st.key === "cancelled" ? "Order cancelled" : st.label);
+    return `<div class="qr-crumbs"><button data-act="home">Home</button> / <button data-act="orders">My orders</button> / ${esc(o.id)}</div>
+      <div class="qr-orderpage"><div style="display:flex;flex-direction:column;gap:12px">
+        <div class="qr-box qr-track"><div class="qr-track-h">${st.key === "cancelled" ? "" : `<div class="qr-tick qr-tick-s"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>`}
+          <div><h1 class="qr-h1" style="margin:0">${esc(head)}</h1><div class="qr-count">${esc(o.id)} · ${st.key === "delivered" || st.key === "cancelled" ? "" : esc(etaText(o, st)) + " · "}tracking is simulated</div></div></div>
+          <ol class="qr-steps ${st.key === "cancelled" ? "qr-cancelled" : ""}">${steps}</ol>
+          <div class="qr-track-actions">${st.can_cancel ? `<button class="qr-secondary" data-act="cancelorder" data-oid="${esc(o.id)}">Cancel order</button>` : ""}
+            <button class="qr-secondary" data-act="reorder" data-oid="${esc(o.id)}">Order these again</button>
+            <button class="qr-link" data-act="home">Continue shopping</button></div></div>
+        <div class="qr-demo-note">Nothing was ordered or charged. QuickRank is a search and ranking demo; there is no payment, store or delivery integration.</div>
+        <div class="qr-box"><b>${o.items.length} item${o.items.length > 1 ? "s" : ""}</b>${o.items.map((i) => `<div class="qr-line-item"><div class="qr-line-thumb qr-t-${esc(i.category)}">${productArt(i)}</div>
+          <div><button class="qr-line-title qr-link-plain" data-act="product" data-pid="${i.id}">${esc(i.title)}</button><div class="qr-line-sub">${esc(i.size)} · ${rupees(i.price)} × ${i.qty}</div></div>
+          <div class="qr-line-right"><b>${rupees(i.line_total)}</b></div></div>`).join("")}</div></div>
+        <div style="display:flex;flex-direction:column;gap:12px"><div class="qr-box"><b>Delivery</b><div class="qr-line-sub">${esc(o.address.label)} · ${esc(o.address.line)}</div>
+          <div class="qr-line-sub">From ${esc(o.store)} · ${o.slot.kind === "express" ? "Express" : `${dayLabel(o.slot.start)}, ${hhmm(o.slot.start)}–${hhmm(o.slot.end)}`} · placed ${dayLabel(o.placed_at)} ${hhmm(o.placed_at)}</div></div>
+          <div class="qr-box">${bill({ subtotal: o.subtotal, delivery_fee: o.delivery_fee, discount: o.discount, coupon: o.coupon ? { code: o.coupon, eligible: true } : null, total: o.total, to_free: 0 }, "Bill")}</div></div></div>`;
+  }
+  function orders(v) {
+    if (!v.orders.length) return emptyState("No demo orders yet", "Orders you place in this demo show up here, with simulated tracking.", false, true);
+    return `<div class="qr-crumbs"><button data-act="home">Home</button> / My orders</div><h1 class="qr-h1">My orders</h1>
+      <p class="qr-count" style="margin-bottom:12px">Demo orders kept in this browser (the newest 10). Nothing was charged or delivered.</p>
+      <div class="qr-orders">${v.orders.map((o) => { const st = liveStatus(o); return `<div class="qr-box qr-order-row">
+        <button class="qr-order-main" data-act="order" data-oid="${esc(o.id)}"><b>${esc(o.id)}</b><span class="qr-status qr-st-${st.key}">${esc(st.label)}</span>
+          <small>${dayLabel(o.placed_at)} ${hhmm(o.placed_at)} · ${o.items.length} item${o.items.length > 1 ? "s" : ""} · ${rupees(o.total)} · ${esc(o.store)}</small>
+          <small>${esc(o.items.slice(0, 3).map((i) => i.title).join(", "))}${o.items.length > 3 ? ` +${o.items.length - 3} more` : ""}</small></button>
+        <div class="qr-order-acts"><button class="qr-link" data-act="order" data-oid="${esc(o.id)}">${["delivered", "cancelled"].includes(st.key) ? "Details" : "Track"}</button><button class="qr-link" data-act="reorder" data-oid="${esc(o.id)}">Reorder</button></div></div>`; }).join("")}</div>`;
+  }
+  function wishlist(v) {
+    if (!v.products.length) return emptyState("Your wishlist is empty", "Tap the heart on any product to save it for later.", false, true);
+    return `<div class="qr-crumbs"><button data-act="home">Home</button> / Wishlist</div><h1 class="qr-h1">Wishlist</h1>
+      <p class="qr-count" style="margin-bottom:12px">${v.products.length} saved · stock shown for ${esc(S.data.meta.stores.find((s) => s.id === S.data.state.store).name)}</p>
+      <div class="qr-grid">${v.products.map(card).join("")}</div>`;
   }
 
   function insights(v) {
@@ -339,10 +436,11 @@ function controller(root) {
       <div class="qr-line-right">${i.available ? `<span data-foot="${i.id}" data-p='${esc(JSON.stringify({ id: i.id, in_stock: true, left: i.left, title: i.title }))}'>${stepper({ ...i, in_stock: true })}</span><b>${rupees(i.line_total)}</b>`
         : `<button class="qr-remove" data-act="remove" data-pid="${i.id}">Remove</button>`}</div></div>`;
   }
-  function bill(c) {
+  function bill(c, title = "Bill details") {
     const pct = Math.min(100, (c.subtotal / c.free_delivery_from) * 100);
-    return `<b>Bill details</b>
+    return `<b>${title}</b>
       <div class="qr-bill-row"><span>Items total</span><span>${rupees(c.subtotal)}</span></div>
+      ${c.discount ? `<div class="qr-bill-row qr-save"><span>Coupon ${esc(c.coupon?.code || "")} <small>(simulated offer)</small></span><span>−${rupees(c.discount)}</span></div>` : ""}
       <div class="qr-bill-row"><span>Delivery fee <small>(simulated)</small></span><span>${c.delivery_fee ? rupees(c.delivery_fee) : "FREE"}</span></div>
       ${c.to_free > 0 ? `<div class="qr-line-sub">Add ${rupees(c.to_free)} more for free delivery</div><div class="qr-freebar"><div style="width:${pct}%"></div></div>` : ""}
       <div class="qr-bill-row qr-total"><span>Grand total</span><span>${rupees(c.total)}</span></div>`;
@@ -404,7 +502,8 @@ function controller(root) {
         <div class="qr-drawer-b">${c.items.length ? `
           <div class="qr-box qr-eta-box"><span class="qr-clock">${CLOCK}</span><div><b>Delivery in ~${d.meta.delivery_minutes} minutes</b><div class="qr-line-sub">simulated · from ${esc(store.name)}, ${esc(store.city)}</div></div></div>
           ${c.unavailable ? `<div class="qr-demo-note">${c.unavailable} item${c.unavailable > 1 ? "s are" : " is"} not available at this store. Swap or remove ${c.unavailable > 1 ? "them" : "it"}.</div>` : ""}
-          <div class="qr-box">${c.items.map(lineItem).join("")}</div><div class="qr-box">${bill(c)}</div>`
+          <div class="qr-box">${c.items.map(lineItem).join("")}</div><div class="qr-box">${bill(c)}
+            ${c.coupon ? "" : (c.offers.some((o) => o.eligible) ? `<div class="qr-line-sub qr-hint">A demo offer applies to this cart: pick it at checkout.</div>` : "")}</div>`
           : `<div class="qr-empty" style="border:0;background:none"><div style="font-size:40px">🛍️</div><h3>Your cart is empty</h3><p>Items you add will show up here.</p><button class="qr-secondary" data-act="close">Continue shopping</button></div>`}</div>
         ${c.count ? `<div class="qr-drawer-f"><button class="qr-primary" data-act="checkout"><span>${rupees(c.total)} <small style="font-weight:600;opacity:.8">TOTAL</small></span><span>Proceed to checkout ›</span></button></div>` : ""}
       </aside>`;
@@ -441,7 +540,11 @@ function controller(root) {
       ${S.menu ? `<div class="qr-menu" role="menu"><div class="qr-menu-h">Switch demo shopper. No sign-in needed; each has a simulated purchase history used for personalisation.</div>
         ${Object.entries(d.meta.personas).map(([k, p]) => `<div class="qr-menu-item ${k === d.state.persona ? "qr-on" : ""}" role="menuitem" tabindex="0" data-act="persona" data-persona="${k}">
           <span class="qr-avatar">${esc(p.label.split(" ").map((w) => w[0]).join("").slice(0, 2))}</span><span>${esc(p.label)}<small>${p.purchases ? p.purchases + " simulated purchases" : "no history"}</small></span></div>`).join("")}
-        <div class="qr-menu-item" role="menuitem" tabindex="0" data-act="insights"><span class="qr-avatar">i</span><span>How QuickRank works<small>models, data and metrics</small></span></div></div>` : ""}`;
+        <div class="qr-menu-sep"></div>
+        <div class="qr-menu-item" role="menuitem" tabindex="0" data-act="orders"><span class="qr-avatar">${CLOCK}</span><span>My orders<small>${d.orders_brief.length ? d.orders_brief.length + " demo order" + (d.orders_brief.length > 1 ? "s" : "") : "none yet"}</small></span></div>
+        <div class="qr-menu-item" role="menuitem" tabindex="0" data-act="wishlistpage"><span class="qr-avatar">${HEART}</span><span>Wishlist<small>${d.wishlist.length} saved</small></span></div>
+        <div class="qr-menu-item" role="menuitem" tabindex="0" data-act="insights"><span class="qr-avatar">i</span><span>How QuickRank works<small>models, data and metrics</small></span></div>
+        <div class="qr-menu-item" role="menuitem" tabindex="0" data-act="forget"><span class="qr-avatar">×</span><span>Forget this visit<small>clear cart, wishlist and demo orders saved in this browser</small></span></div></div>` : ""}`;
   }
 
   // ---------------------------------------------------------------- suggestions (instant, from real catalogue strings)
@@ -485,10 +588,14 @@ function controller(root) {
     renderMenu();
     refreshCartButton();
     const v = d.view;
-    const pages = { home, search, category, product, checkout, order, insights };
+    const pages = { home, search, category, product, checkout, order, orders, wishlist, insights };
     const key = v.page + "|" + (v.category || "") + "|" + (v.product?.id ?? "") + "|" + (v.order?.id || "");
     page.innerHTML = (pages[v.page] || home)(v);
-    if (S.lastPage !== null && S.lastPage !== key) window.scrollTo({ top: 0 });   // new page, not a refresh
+    if (S.lastPage !== null && S.lastPage !== key) {   // new page, not a refresh: start at the top
+      // Streamlit scrolls its main section, not the window, so scroll whichever ancestor actually scrolls
+      for (let el = root.parentElement; el; el = el.parentElement) if (el.scrollTop > 0) el.scrollTop = 0;
+      window.scrollTo({ top: 0 });
+    }
     S.lastPage = key;
     if (v.page === "search" && document.activeElement !== input && input.value !== v.query) input.value = v.query;
     if (v.page !== "search" && S.lastShown === "search" && document.activeElement !== input) input.value = "";   // left search
@@ -548,6 +655,8 @@ function controller(root) {
     send("ask", confirmation ? { text, confirmation } : { text });
   }
   root.addEventListener("submit", (e) => {
+    const c = e.target.closest("[data-form=coupon]");
+    if (c) { e.preventDefault(); const code = c.querySelector("input").value.trim(); if (code) send("set_coupon", { code }); return; }
     const f = e.target.closest("[data-form=ask]");
     if (!f) return;
     e.preventDefault();
@@ -602,6 +711,17 @@ function controller(root) {
       case "ftype": { const f = { ...(v.filters || {}) }; if (el.dataset.type) f.type = el.dataset.type; else delete f.type; send("refine", { sort: v.sort, filters: f }); break; }
       case "clearfilters": send("refine", { sort: v.sort, filters: {} }); break;
       case "relevance": send("refine", { sort: "relevance", filters: v.filters || {} }); break;
+      case "wish": send("wish", { pid }); break;
+      case "wishlistpage": S.menu = false; S.drawer = false; send("nav", { page: "wishlist" }); break;
+      case "orders": S.menu = false; S.drawer = false; send("nav", { page: "orders" }); break;
+      case "order": send("nav", { page: "order", id: el.dataset.oid }); break;
+      case "cancelorder": send("cancel_order", { id: el.dataset.oid }); break;
+      case "reorder": send("reorder", { id: el.dataset.oid }); break;
+      case "clearviewed": send("clear_viewed"); break;
+      case "coupon": send("set_coupon", { code: el.dataset.code || null }); break;
+      case "slot": send("set_slot", { slot: el.dataset.slot }); break;
+      case "addr": send("set_address", { address: Number(el.dataset.addr) }); break;
+      case "forget": S.menu = false; storeSet(null); send("forget"); break;
     }
   });
 
@@ -611,7 +731,18 @@ function controller(root) {
       if (data.meta?.build) root.dataset.build = data.meta.build;
       if (data.meta?.mem) for (const [k, v] of Object.entries(data.meta.mem)) root.dataset["mem" + k.replace(/(^|_)(\w)/g, (_, __, c) => c.toUpperCase())] = v;
       if (data.vocab) S.vocab = data.vocab;
+      if (data.now) S.clockSkew = data.now - Date.now() / 1000;
       S.data = data;
+      // Keep this visit across reloads: first offer the saved snapshot to Python (which validates it), and only
+      // after Python has answered start saving, so a fresh empty session never overwrites what was saved.
+      if (!data.state.restored && !S.restoreSent) { S.restoreSent = true; send("restore", { snapshot: storeGet() }); }
+      else if (data.state.restored && data.snapshot) storeSet(data.snapshot);
+      if (!S.ticker) S.ticker = setInterval(() => {      // tracking moves on the clock: redraw order pages
+        const p = S.data?.view?.page;
+        if (S.pending) return;
+        if (p === "order" || p === "orders") render();
+        else if (p === "home") { const el = page.querySelector(".qr-orderstrip"); if (el) el.outerHTML = orderStrip(); }
+      }, 20000);
       root.dataset.retries = S.retries;
       if (S.pending && data.ack >= S.pending && S.queue.length) {
         clearTimeout(S.retryTimer);

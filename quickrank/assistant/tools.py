@@ -129,7 +129,7 @@ class Toolbox:
 
     # ---- helpers
     def _stock(self) -> np.ndarray:
-        return self.shop.in_stock(self.s.store)
+        return self.shop.in_stock(self.s.store, self.s)
 
     def _check_pid(self, pid: int) -> int:
         if not 0 <= pid < len(self.shop.title) or self.shop.hidden[pid]:
@@ -137,7 +137,7 @@ class Toolbox:
         return int(pid)
 
     def _card(self, pid: int, why: list[str] | None = None) -> dict:
-        c = self.shop.card(pid, self.s.store, self.s.cart.get(pid, 0))
+        c = self.shop.card(pid, self.s.store, self.s.cart.get(pid, 0), self.s)
         c["unit_price"] = round(self.shop.unit_price(pid), 2)
         c["unit"] = {"ml": "litre", "g": "kg"}.get(self.shop.size_unit[pid], "piece")
         c["variant"] = self.shop.p.variant.iat[pid]
@@ -210,7 +210,7 @@ class Toolbox:
 
     def _check_store_inventory(self, a: ProductIn) -> dict:
         pid = self._check_pid(a.product_id)
-        q = self.shop.qty[:, pid]
+        q = np.array([self.shop.left(self.s, pid, st) for st in range(self.shop.qty.shape[0])])
         others = [{"store_id": int(st), "store": self.shop.stores[int(st)], "left": int(q[st])}
                   for st in np.argsort(-q) if q[st] > 0 and int(st) != self.s.store][:5]
         return {"product": self._card(pid), "here": {"store": self.shop.stores[self.s.store], "left": int(q[self.s.store])},
@@ -246,9 +246,9 @@ class Toolbox:
         cart = dict(self.s.cart)
         for it in extra:
             cart[it["product_id"]] = cart.get(it["product_id"], 0) + it["qty"]
-        probe = Session(store=self.s.store, persona=self.s.persona, cart=cart)
+        probe = Session(store=self.s.store, persona=self.s.persona, cart=cart, orders=self.s.orders, coupon=self.s.coupon)
         v = self.shop.cart_view(probe)
-        return {k: v[k] for k in ("count", "subtotal", "delivery_fee", "total", "to_free", "free_delivery_from",
+        return {k: v[k] for k in ("count", "subtotal", "discount", "delivery_fee", "total", "to_free", "free_delivery_from",
                                   "unavailable")}
 
     def _calculate_cart(self, a: CartIn) -> dict:
@@ -275,17 +275,17 @@ class Toolbox:
                     problems.append(f"{self.shop.title[pid]} is out of stock here")
                     continue
                 asked = target
-                target = min(target, max(have, int(self.shop.qty[self.s.store, pid])), 20)
+                target = min(target, max(have, self.shop.left(self.s, pid)), 20)
                 if target == have:
                     if asked > have:
-                        problems.append(f"only {int(self.shop.qty[self.s.store, pid])} of {self.shop.title[pid]} "
+                        problems.append(f"only {self.shop.left(self.s, pid)} of {self.shop.title[pid]} "
                                         f"in stock here, and you already have {have}")
                     else:
                         problems.append(f"{self.shop.title[pid]} is already {have} in your cart" if have
                                         else f"{self.shop.title[pid]} is not in your cart")
                     continue
                 if target < asked:                   # capped by stock or the per-item limit: say so
-                    left = int(self.shop.qty[self.s.store, pid])
+                    left = self.shop.left(self.s, pid)
                     problems.append(f"only {left} of {self.shop.title[pid]} in stock here, so {target}, not {asked}"
                                     if left < min(asked, 20) else f"at most 20 of one item, so {target}, not {asked}")
                 price = float(self.shop.price[pid])
@@ -315,9 +315,10 @@ class Toolbox:
 
     def _bill_target(self, target: dict) -> dict:
         cart = {**self.s.cart, **target}
-        probe = Session(store=self.s.store, persona=self.s.persona, cart={k: v for k, v in cart.items() if v > 0})
+        probe = Session(store=self.s.store, persona=self.s.persona, cart={k: v for k, v in cart.items() if v > 0},
+                        orders=self.s.orders, coupon=self.s.coupon)
         v = self.shop.cart_view(probe)
-        return {k: v[k] for k in ("count", "subtotal", "delivery_fee", "total", "to_free", "free_delivery_from",
+        return {k: v[k] for k in ("count", "subtotal", "discount", "delivery_fee", "total", "to_free", "free_delivery_from",
                                   "unavailable")}
 
     def cancel_pending(self) -> bool:

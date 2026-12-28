@@ -330,7 +330,7 @@ class ShoppingAssistant:
 
     def _sized(self, tkey: str, size: str, like: int) -> int | None:
         """An in-stock pack of this type in exactly this size, closest to `like` (same brand, then variant)."""
-        stock = self.shop.in_stock(self.s.store)
+        stock = self.shop.in_stock(self.s.store, self.s)
         want = _norm(size)
         ids = [int(i) for i in np.flatnonzero((self.shop.type_key == tkey) & stock & ~self.shop.hidden)
                if _norm(self.shop.title[i]).endswith(" " + want)]
@@ -340,7 +340,7 @@ class ShoppingAssistant:
                                        self.shop.p.variant.iat[i] != self.shop.p.variant.iat[like], float(self.shop.price[i])))
 
     def _piece_sizes(self, tkey: str) -> list[int]:
-        m = (self.shop.type_key == tkey) & self.shop.in_stock(self.s.store) & ~self.shop.hidden
+        m = (self.shop.type_key == tkey) & self.shop.in_stock(self.s.store, self.s) & ~self.shop.hidden
         return sorted({int(x.group(1)) for x in (re.search(r"\b(\d+) ?pc$", str(tt)) for tt in self.shop.title[m]) if x})
 
     def _sold_by_piece(self, tkey: str) -> bool:
@@ -454,7 +454,7 @@ class ShoppingAssistant:
         named = self._named_product()
         if named is not None and not p.refs:
             self.state.focus = named
-            if not self.shop.in_stock(self.s.store)[named]:
+            if not self.shop.in_stock(self.s.store, self.s)[named]:
                 return self._out_of_stock(named)
         if p.category and not p.types and p.category in set(self.shop.cat):
             tk = list(dict.fromkeys(self.shop.type_key[np.argsort(-self.shop.buys)][self.shop.cat[np.argsort(
@@ -515,7 +515,7 @@ class ShoppingAssistant:
         pid = ids[0] if ids else self.state.last_products[0]
         bigger = p.edit == "bigger"
         self._results.append({"products": [self.tools._card(pid)]})      # the product the question is about
-        stock = self.shop.in_stock(self.s.store)
+        stock = self.shop.in_stock(self.s.store, self.s)
         size = self.shop.size_base[pid]
         same = [int(i) for i in np.flatnonzero((self.shop.type_key == self.shop.type_key[pid]) & stock & ~self.shop.hidden)
                 if (self.shop.size_base[i] > size) == bigger and self.shop.size_base[i] != size]
@@ -839,7 +839,7 @@ class ShoppingAssistant:
 
     def _pack_neighbour(self, pid: int, bigger: bool) -> int | None:
         """The next pack size up or down of the same product (same brand and variant if possible), in stock."""
-        stock = self.shop.in_stock(self.s.store)
+        stock = self.shop.in_stock(self.s.store, self.s)
         same = np.flatnonzero((self.shop.type_key == self.shop.type_key[pid]) & stock & ~self.shop.hidden)
         size = self.shop.size_base[pid]
         cands = [int(i) for i in same if (self.shop.size_base[i] > size if bigger else self.shop.size_base[i] < size)]
@@ -876,7 +876,7 @@ class ShoppingAssistant:
         if p.size and not p.types and (st.last_pick or st.last_products):
             base = st.last_pick["pid"] if st.last_pick else st.last_products[0]
             want = _norm(p.size)
-            stock = self.shop.in_stock(self.s.store)
+            stock = self.shop.in_stock(self.s.store, self.s)
             same = [int(i) for i in np.flatnonzero((self.shop.type_key == self.shop.type_key[base]) & stock
                                                    & ~self.shop.hidden) if _norm(str(self.shop.size[i])) == want]
             if same:
@@ -893,7 +893,7 @@ class ShoppingAssistant:
         if p.refs == [-98] and st.last_products:                   # "dono add kardo": one of each type shown
             lst, out, seen = st.last_products, [], set()
             cheap = bool(re.search(r"\b(sasta|sasti|saste|cheapest|cheap)\b", t))
-            stock = self.shop.in_stock(self.s.store) & ~self.shop.hidden
+            stock = self.shop.in_stock(self.s.store, self.s) & ~self.shop.hidden
             for tkey in dict.fromkeys(self.shop.type_key[i] for i in lst):
                 of_type = [i for i in lst if self.shop.type_key[i] == tkey]
                 pick = min(of_type, key=lambda i: self.shop.price[i]) if cheap else of_type[0]
@@ -957,7 +957,7 @@ class ShoppingAssistant:
             if pid is not None and p.size and len(p.types) == 1 and not _norm(self.shop.title[pid]).endswith(" " + _norm(p.size)):
                 exact = self._sized(p.types[0], p.size, pid)        # "2 kg atta": that pack, or say there's none
                 if exact is None:
-                    m = (self.shop.type_key == p.types[0]) & self.shop.in_stock(self.s.store) & ~self.shop.hidden
+                    m = (self.shop.type_key == p.types[0]) & self.shop.in_stock(self.s.store, self.s) & ~self.shop.hidden
                     sizes = sorted({re.search(r"(\d+(?:\.\d+)? ?(?:kg|g|l|ml|pc))$", str(x)).group(1)
                                     for x in self.shop.title[m] if re.search(r"\d ?(?:kg|g|l|ml|pc)$", str(x))},
                                    key=lambda z: float(z.split()[0]) * (1000 if z.split()[-1] in ("kg", "l") else 1))
@@ -1058,7 +1058,7 @@ class ShoppingAssistant:
             return {"reply": f"I couldn't find the {what} you mean in your cart or in what I just showed. Which "
                              "product should I change?", "products": []}
         to_type = tk[old] if p.edit == "swap_text" else p.swap[1]
-        stock = self.shop.in_stock(self.s.store) & ~self.shop.hidden
+        stock = self.shop.in_stock(self.s.store, self.s) & ~self.shop.hidden
         cands = [int(i) for i in np.flatnonzero((tk == to_type) & stock) if int(i) != old
                  and all(re.search(rf"\b{re.escape(w)}", _norm(self.shop.title[i])) for w in to_w
                          if p.edit == "swap_text")]
@@ -1137,7 +1137,7 @@ class ShoppingAssistant:
         if not picks:
             return {"reply": note or "Which product should I add? I only add products you've picked: search first, "
                                      "then say e.g. \"add the second one\".", "products": []}
-        stock = self.shop.in_stock(self.s.store)
+        stock = self.shop.in_stock(self.s.store, self.s)
         if len(picks) == 1 and not stock[picks[0][0]]:
             return self._out_of_stock(picks[0][0])
         prop = self._propose([{"product_id": pid, "qty": q, "mode": "add"} for pid, q in picks], "add")
@@ -1247,8 +1247,9 @@ class ShoppingAssistant:
                              "(simulated).", "products": [], "cart": b}
         more = f" Add {rs(b['to_free'])} more for free delivery." if b["to_free"] else ""
         return {"reply": f"Your cart: {b['count']} item{'s' if b['count'] != 1 else ''}, subtotal {rs(b['subtotal'])}, delivery "
-                         f"{rs(b['delivery_fee']) if b['delivery_fee'] else 'free'} (simulated), total {rs(b['total'])}."
-                         + more, "products": [], "cart": b}
+                         f"{rs(b['delivery_fee']) if b['delivery_fee'] else 'free'} (simulated)"
+                         + (f", coupon -{rs(b['discount'])} (simulated offer)" if b.get("discount") else "")
+                         + f", total {rs(b['total'])}." + more, "products": [], "cart": b}
 
 
 def _sanitise(plan: Plan) -> Plan:
