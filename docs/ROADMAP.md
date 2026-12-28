@@ -48,8 +48,8 @@ unmerged until the owner approves it. The live app keeps serving `main` and rele
 | M1 Commerce core | wishlist, recently viewed, order history, simulated tracking, cancel, reorder, stock taken by orders, simulated coupons, delivery slots, demo addresses, visit saved across reloads | ~1 day | done, PR open |
 | M2 Discovery | collections, type counts on the subcategory rail, price bands, other pack sizes, category / collection / popular suggestions | 0.5–1 day | done, PR open (stacked on M1) |
 | M3 Intelligence | romanisation variants in query understanding (shipped, +0.0045 NDCG@10), category-query and co-purchase experiments (measured, not shipped), latency benchmark, Amazon result cache | ~1 day | done, PR open (stacked on M2); [docs/M3_INTELLIGENCE.md](M3_INTELLIGENCE.md) |
-| M4 Assistant | quantity and pack-size phrasing, diet acknowledgements, reorder / wishlist / order-status tools through the existing confirmation, a new independent blind set | ~1 day | next |
-| M5 Hardening | event validation layer and state caps, headless browser tests in CI, docs | ~0.5 day | |
+| M4 Assistant | diet acknowledgements, order-status / reorder / wishlist through the existing confirmation, accurate answer on discounts; quantity phrasing and a new blind set not done | ~1 day | done (partly), PR open (stacked on M3) |
+| M5 Hardening | event validation layer and state caps, headless browser tests in CI, docs | ~0.5 day | next |
 
 ## M1 Commerce core: what changed
 
@@ -99,3 +99,26 @@ all with no JavaScript errors. Payload overhead for a session with 10 orders of 
 Validation: 552 tests pass, including 7 new discovery tests. `scripts/discovery_e2e.py` (12 checks),
 `scripts/commerce_e2e.py` (32) and `scripts/storefront_e2e.py` (56) all pass at 1280 px and 390 px with no
 JavaScript errors.
+
+## M4 Assistant: what changed
+
+- **Order status, reorder, wishlist.** Two read-only tools,  and , back three intents:
+  "where is my order" / "mera order kahan hai" (status, with simulated tracking), "order it again" / "reorder" /
+  "pichla order dobara", and "show my wishlist" / "add my wishlist to cart". Reordering and adding the wishlist
+  are ordinary proposals: capped by stock, checked against the veg setting, and nothing changes until "yes".
+  A stale token from an earlier reorder changes nothing.
+- **Diet changes mid-conversation are said out loud.** "(Noted: vegetarian only from now on.)" or "(OK: non-veg
+  products are included again.)" comes before the last request runs again. Right after a non-veg search,
+  "main veg hu" is just acknowledged; it no longer runs an egg search that finds nothing. "No actually, non veg
+  bhi chalega" is a diet change, not a no to the proposal.
+- **Discounts.** The assistant used to say the store had no coupons. It now says products have no discounts
+  and names the simulated demo coupons at checkout.
+
+**Regression.** All 12 assistant benchmark sets score exactly as before, including all five final blind sets:
+final5 31/50, 0 unsafe cart changes, 0 diet violations. 565 tests pass, including 10 new assistant tests. The
+browser commerce test has 3 new assistant checks: status names the order, reorder only proposes, and "no"
+changes nothing (35 checks at 1280 and 390 px).
+
+**Not done.** Quantity and pack-size phrasing is still the largest error class (23 turns in final5). The new
+intents have not been through an independent blind set. Earlier rounds used a separate agent to write those
+sets, and that needs your go-ahead.

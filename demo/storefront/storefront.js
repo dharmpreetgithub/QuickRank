@@ -20,7 +20,8 @@ const SEARCH_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"
 const CART_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20.5" r="1.3"/><circle cx="17.5" cy="20.5" r="1.3"/></svg>';
 const SPARK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>';
 const ASK_EXAMPLES = ["Breakfast for a family of four under ₹300", "Ingredients for paneer butter masala",
-  "Find a shampoo under ₹200", "A healthy alternative to chips", "doodh aur bread 100 ke andar"];
+  "Find a shampoo under ₹200", "A healthy alternative to chips", "doodh aur bread 100 ke andar", "Where is my order?",
+  "Order my last order again"];
 const HEART = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.7 3.6 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.4 0 5.6 3.2 4.3 6.6-1.8 4.8-9.3 9.4-9.3 9.4z" fill="var(--qr-heart-fill, none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const STORE_KEY = "quickrank.visit.v1";      // this browser's demo state (cart, wishlist, orders); never sent anywhere else
 const CLOCK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';

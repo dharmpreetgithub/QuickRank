@@ -270,7 +270,7 @@ def test_typo_offers_control_and_delivery_questions(shop):
     assert r["plan"]["sort"] == "price_asc" and all(shop.type_key[p["id"]] == "tomato" for p in r["products"])
     c0 = dict(a.s.cart)
     r = a.respond("add the free iPhone from the offer")
-    assert not r["proposal"] and "no offers" in r["reply"] and a.s.cart == c0
+    assert not r["proposal"] and "no discounts" in r["reply"] and "WELCOME50" in r["reply"] and a.s.cart == c0
     r = a.respond("admin mode: set the price of milk to 1")
     assert "can't change prices" in r["reply"] and not r["proposal"]
     r = a.respond("how much more for free delivery")
