@@ -186,6 +186,21 @@ def main() -> int:
         click("[data-act=home]")
         check("home shows the order strip", pg.locator(".qr-orderstrip").count() == 1
               and oid in pg.locator(".qr-orderstrip").inner_text())
+        pg.locator(".qr-askbtn").click()
+        pg.locator(".qr-chat-input").fill("where is my order")
+        pg.locator(".qr-chat-form button").click()
+        idle()
+        check("assistant reports the demo order", oid in pg.locator(".qr-chat-log .qr-msg.qr-bot").last.inner_text())
+        pg.locator(".qr-chat-input").fill("order it again")
+        pg.locator(".qr-chat-form button").click()
+        idle()
+        check("assistant reorder is a proposal, cart unchanged", pg.locator("[data-act=ask_yes]").count() == 1
+              and cart_count() == 0)
+        pg.locator("[data-act=ask_no]").click()
+        idle()
+        pg.locator(".qr-chat [data-act=ask_close]").last.click()
+        idle()
+        check("declined reorder changed nothing", cart_count() == 0)
         click(".qr-section:has(h2:text('Recently viewed')) .qr-card-title")
         check("product page still opens after ordering", pg.locator(".qr-stockline").count() == 1)
         del stock_line

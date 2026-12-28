@@ -16,7 +16,7 @@ from quickrank.data.catalog_spec import CATALOG_SPEC
 from quickrank.text.normalize import normalize
 
 INTENTS = ("search", "basket", "recipe", "compare", "alternatives", "details", "inventory", "recommend",
-           "add_to_cart", "update_cart", "confirm", "cancel", "view_cart", "help")
+           "add_to_cart", "update_cart", "confirm", "cancel", "view_cart", "help", "orders", "reorder", "wishlist")
 
 _NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
         "ten": 10, "a couple of": 2, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5}
@@ -75,6 +75,13 @@ _INTENT_RULES = [
                              r"free delivery|delivery (?:fee|charges?)|cart (?:me|mein|main) kya|total kitna|kitna hua|"
                              r"bill kitna|kitne ka hua|how much is delivery|cart (?:dikhao|dikha|batao|check karo|dekho)|"
                              r"delivery (?:kitna|kitne|cost|charge))\b")),
+    ("reorder", re.compile(r"\b(reorder|re-order|order (?:it |that |them |those |this )?again|(?:repeat|same as) (?:my )?"
+                           r"(?:last|previous) order|last order (?:dobara|again|phir se|repeat)|"
+                           r"(?:pichla|pichhla|wahi|wohi) order (?:dobara|phir se|repeat)|buy (?:the same|that) again)\b")),
+    ("orders", re.compile(r"\b(where(?:'s| is) my order|order status|track (?:my )?order|my orders|order kahan|"
+                          r"order kab (?:aayega|ayega|aaega)|mera order|status of my order|has my order|"
+                          r"when will my order)\b")),
+    ("wishlist", re.compile(r"\b(wishlist|wish list|saved items|saved products)\b")),
     ("add_to_cart", re.compile(r"\b(add|put|daal ?do|daalo)\b.*\b(cart|basket|it|them|these|those|one|item|everything|"
                                r"first|second|third|last|all|#\d)\b|\badd (?:the |all )|"
                                r"^\s*(?:add|put|daalo)\s+(?:\d+|a|an|one|two|three|four|five|some)\s+(?:packs?|packets?|"
@@ -433,6 +440,8 @@ class MessageUnderstanding:
             return
         if u.intent == "cancel" and (u.budget or _PAIRREF.search(t) or re.search(r"\b\d+\s*(?:kar do|kardo|karo)\b", t)):
             u.intent = "compare" if _PAIRREF.search(t) else "search"     # "nahi yaar 300 max", "no I meant 1 and 2"
+        if u.intent == "cancel" and not u.types and re.search(r"\bnon[- ]?veg (?:bhi )?(?:chalega|ok|fine|allowed)\b", t):
+            u.intent = "search"                        # "no actually, non veg bhi chalega": a diet change, not a "no"
         if u.intent in ("confirm", "cancel") and not u.types:
             return
         # cart edits ------------------------------------------------------------------------------

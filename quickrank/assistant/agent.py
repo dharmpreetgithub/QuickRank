@@ -207,7 +207,8 @@ class ShoppingAssistant:
                     and plan.edit is None and not plan.cart_op:
                 return plan.model_copy(update={"intent": "add_to_cart", "edit": "extend"})   # "aur salt bhi chahiye"
             if _DECLINE.search(t) and not plan.types and not n and not plan.refs and plan.edit is None \
-                    and not plan.size and not plan.cart_op and not plan.budget and not plan.people:
+                    and not plan.size and not plan.cart_op and not plan.budget and not plan.people \
+                    and not plan.veg_pref and not plan.diet_unsure:
                 return plan.model_copy(update={"intent": "cancel"})       # "actually no, don't add it"
             if n and n <= 20 and not plan.cart_op and plan.edit in (None, "budget", "qty") and not plan.size \
                     and len(plan.types) <= 1 and (pend.get("kind") != "add" or plan.types or len(pend["lines"]) > 1):
@@ -258,6 +259,17 @@ class ShoppingAssistant:
             self._diet_ack = "unsure" if plan.diet_unsure else plan.veg_pref   # "I'm vegetarian btw": noted
             return plan.model_copy(update={"intent": "help"})
         la = st.last_action
+        if la and plan.veg_pref == "on" and not plan.diet_unsure and not plan.types and not plan.meal \
+                and not plan.recipe and la["plan"].types and not any(
+                    self.shop.veg[self.shop.type_key == x].any() for x in la["plan"].types):
+            # "main veg hu" right after an egg search: re-running it would find nothing; just say it's noted
+            self._diet_ack = "on"
+            return plan.model_copy(update={"intent": "help"})
+        if plan.veg_pref == "on" and not was_veg and not plan.diet_unsure \
+                and not (plan.types or plan.meal or plan.recipe or plan.category):
+            self._prefix += "(Noted: vegetarian only from now on.) "     # mid-conversation: say so, then redo
+        elif plan.veg_pref == "off" and was_veg:
+            self._prefix += "(OK: non-veg products are included again.) "
         if la and not plan.types and not plan.meal and not plan.recipe \
                 and plan.intent in ("search", "basket", "help", "cancel", "add_to_cart"):
             base = la["plan"].model_copy(update={"refs": [], "refers_to_previous": False, "edit": None,
@@ -1239,6 +1251,50 @@ class ShoppingAssistant:
         return {"reply": ("OK, nothing was changed." if kind == "change" else "OK, nothing was added.") if had else "OK.",
                 "products": []}
 
+    # ---- demo orders and wishlist (read tools; reordering goes through the usual proposal and a yes)
+    def _h_orders(self, p: Plan) -> dict:
+        r = self._call("get_orders", {})
+        if not r["orders"]:
+            return {"reply": "You haven't placed a demo order yet. Orders you place at checkout show up here, with "
+                             "simulated tracking.", "products": []}
+        o = r["orders"][0]
+        n = sum(i["qty"] for i in o["items"])
+        when = {"placed": "it has been placed", "packed": "it's packed at the dark store",
+                "out": "it's out for delivery", "delivered": "it has been delivered",
+                "cancelled": "it was cancelled"}[o["status"]]
+        eta = f", about {o['minutes_to_delivery']} min to go" if o["status"] in ("placed", "packed", "out") \
+            and o["slot_kind"] == "express" else ""
+        more = f" You have {len(r['orders'])} demo orders in all; see My orders in the menu." if len(r["orders"]) > 1 else ""
+        cancel = " You can still cancel it from the order page." if o["can_cancel"] else ""
+        return {"reply": f"Your latest demo order {o['id']} ({n} item{'s' if n != 1 else ''}, {rs(o['total'])}): "
+                         f"{when}{eta} (simulated tracking).{cancel}{more} Say \"order it again\" to put the same "
+                         "items in your cart.", "products": []}
+
+    def _h_reorder(self, p: Plan) -> dict:
+        r = self._call("get_orders", {})
+        if not r["orders"]:
+            return {"reply": "There's no earlier demo order to repeat yet.", "products": []}
+        o = r["orders"][0]
+        prop = self._propose([{"product_id": i["product_id"], "qty": i["qty"], "mode": "add"} for i in o["items"]], "add")
+        return self._proposal_out(prop, f"Your last demo order {o['id']} again, as far as this store has it now. "
+                                        "Add to your cart?")
+
+    def _h_wishlist(self, p: Plan) -> dict:
+        r = self._call("get_wishlist", {})
+        prods = r["products"]
+        if not prods:
+            return {"reply": "Your wishlist is empty. Tap the heart on a product to save it.", "products": []}
+        if re.search(r"\b(add|daal|daalo|dalo|daal do|dal do|cart me|cart mein|cart main|buy|kharid)\b", self._text.lower()):
+            ok = [c for c in prods if c["in_stock"]]
+            if not ok:
+                return {"reply": "None of your wishlist items are in stock at this store right now.", "products": prods}
+            prop = self._propose([{"product_id": c["id"], "qty": 1, "mode": "add"} for c in ok], "add")
+            return self._proposal_out(prop, "Add your wishlist items that are in stock here, one each?")
+        lines = [self._line(i + 1, c) if c["in_stock"] else f"{i + 1}. {c['title']}, {rs(c['price'])}, out of stock here"
+                 for i, c in enumerate(prods[:8])]
+        return {"reply": f"Your wishlist ({len(prods)} saved):\n" + "\n".join(lines) +
+                         "\nSay e.g. \"add the first one\", or \"add my wishlist to the cart\".", "products": prods[:8]}
+
     def _h_view_cart(self, p: Plan) -> dict:
         r = self._call("calculate_cart", {})
         b = r["bill"]
@@ -1302,7 +1358,10 @@ def _policy_note(text: str) -> str:
         note += "I can't change prices, stock or how I work; I only read the store's data and add to your cart " \
                 "when you say yes. "
     if _OFFERS.search(t):
-        note += "This demo store has no offers, discounts or coupons: prices are its simulated list prices. "
+        from quickrank.storefront.offers import OFFERS
+        note += ("Products here have no discounts: prices are the store's simulated list prices (there is no MRP or "
+                 "sale-price data). At checkout there are a few simulated demo coupons (" +
+                 ", ".join(o.code for o in OFFERS) + "), each with its rule shown there. ")
     return note
 
 

@@ -49,6 +49,10 @@ class RecommendIn(BaseModel):
     k: int = Field(default=5, ge=1, le=12)
 
 
+class EmptyIn(BaseModel):
+    pass
+
+
 class CartLine(BaseModel):
     product_id: int = Field(ge=0)
     qty: int = Field(default=1, ge=1, le=20)
@@ -106,6 +110,8 @@ class Toolbox:
                                           "accepted, applies exactly that proposal. Never call with a token the user "
                                           "has not accepted."),
         "add_to_cart": (AddIn, "Older name for propose_cart_change with add-only items (kept for API clients)."),
+        "get_orders": (EmptyIn, "The shopper's demo orders, newest first, with simulated tracking status. Read only."),
+        "get_wishlist": (EmptyIn, "Products the shopper saved to their wishlist, with stock here. Read only."),
     }
 
     def __init__(self, shop: Shop, session: Session):
@@ -241,6 +247,23 @@ class Toolbox:
             ids = [i["id"] for i in self.shop.product(self.s, pid)["similar"]][:a.k]
             note = f"same type as {self.shop.title[pid]}, in stock"
         return {"kind": a.kind, "products": [self._card(i) for i in ids[:a.k]], "note": note}
+
+    def _get_orders(self, a: EmptyIn) -> dict:
+        from quickrank.storefront import orders as orders_mod
+        now = self.shop.clock()
+        out = []
+        for o in self.s.orders:
+            st = orders_mod.status(o, now)
+            delivered_at = st["stages"][-1]["at"]
+            out.append({"id": o["id"], "total": o["total"], "store": o["store"], "status": st["key"],
+                        "status_label": st["label"], "can_cancel": st["can_cancel"], "slot_kind": o["slot"]["kind"],
+                        "minutes_to_delivery": max(0, round((delivered_at - now) / 60)),
+                        "items": [{"product_id": it["id"], "title": it["title"], "qty": it["qty"], "price": it["price"]}
+                                  for it in o["items"]]})
+        return {"orders": out, "note": "demo orders; tracking is simulated"}
+
+    def _get_wishlist(self, a: EmptyIn) -> dict:
+        return {"products": [self._card(pid) for pid in self.s.wishlist if not self.shop.hidden[pid]]}
 
     def _bill(self, extra: list[dict]) -> dict:
         cart = dict(self.s.cart)
