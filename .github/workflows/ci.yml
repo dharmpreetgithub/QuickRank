@@ -86,6 +86,10 @@ jobs:
           for i in $(seq 1 90); do curl -sf http://localhost:8702/_stcore/health && break; sleep 2; done
           python scripts/storefront_e2e.py http://localhost:8702 --width 1280 --shots shots
           python scripts/storefront_e2e.py http://localhost:8702 --width 375 --shots shots
+          python scripts/commerce_e2e.py http://localhost:8702 --width 1280 --shots shots
+          python scripts/commerce_e2e.py http://localhost:8702 --width 375 --shots shots
+          python scripts/discovery_e2e.py http://localhost:8702 --width 1280 --shots shots
+          python scripts/discovery_e2e.py http://localhost:8702 --width 375 --shots shots
       - name: Storefront screenshots
         if: always()
         uses: actions/upload-artifact@v4
