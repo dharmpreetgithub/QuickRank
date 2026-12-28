@@ -181,3 +181,25 @@ def test_vegetarian_home_has_no_non_veg_shelves_or_products(shop):
     assert meat and not any(sec.get("category") in meat for sec in home["sections"])   # e.g. meat_eggs: no shelf
     regular = shop.home(Session(persona="regular"))
     assert any(not shop.veg[p["id"]] for sec in regular["sections"] for p in sec["products"])
+
+
+def test_amazon_results_are_cached_per_query(shop):
+    class Stub:
+        size, calls = 10, 0
+
+        def search(self, q, k):
+            Stub.calls += 1
+            return {"n_candidates": 1, "timings_ms": {"total": 1.0}, "model": "stub",
+                    "results": [{"title": q, "brand": "", "color": "", "product_id": "A1", "score": 1.0,
+                                 "retrieved_by": ["bm25"]}]}
+    old, shop.catalog = shop.catalog, Stub()
+    try:
+        a = shop.amazon("Milk")
+        b = shop.amazon("milk")
+        assert a is b and Stub.calls == 1
+        for i in range(300):
+            shop.amazon(f"q{i}")
+        assert len(shop._amazon_cache) == 256 and Stub.calls == 301
+    finally:
+        shop.catalog = old
+        shop._amazon_cache.clear()

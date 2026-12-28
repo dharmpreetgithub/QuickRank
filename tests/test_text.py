@@ -68,3 +68,24 @@ def test_brand_detection(qu):
     brand = w.products.brand.iloc[0]
     p = q.parse(f"{brand.lower()} milk")
     assert w.products.brand_id.iloc[0] in p.brand_ids
+
+
+def test_romanisation_variants_and_split_words():
+    from quickrank.text.query_understanding import roman_variants
+    v = roman_variants("dudh")
+    assert "doodh" in v and v.index("doodh") < len(v)
+    assert "jeera" in roman_variants("jira") and "besan" in roman_variants("baisan")
+    assert roman_variants("ab", depth=1) == [x for x in roman_variants("ab", depth=1) if len(x) >= 2]
+
+
+def test_romanisation_only_touches_unknown_words(artifacts):
+    from quickrank.artifacts import load_bundle
+    qu = load_bundle(str(artifacts)).engine.qu
+    for q in ("milk", "bread", "atta 5kg", "paneer", "chips"):      # known words are never rewritten
+        a = qu.parse(q).rewritten
+        qu.romanize = False
+        b = qu.parse(q).rewritten
+        qu.romanize = True
+        assert a == b, q
+    assert "milk" in qu.parse("dudh").rewritten                     # doodh is a lexicon word for milk
+    assert qu.parse("tooth paste").corrected == "toothpaste"
