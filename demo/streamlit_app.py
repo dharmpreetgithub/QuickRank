@@ -68,6 +68,24 @@ def _code_bytes(rel: str) -> bytes:
 
 
 BUILD = hashlib.sha256(b"".join(_code_bytes(f) for f in _CODE)).hexdigest()[:12]
+
+
+def _fresh_quickrank_modules() -> None:
+    """Streamlit Community Cloud pulls new commits into a running app and re-runs this script, but modules it
+    imported earlier stay loaded: new app code would then run against old `quickrank` classes (seen after a
+    merge: the old Session had no `restored` field). When any quickrank source file changed, forget every
+    quickrank module so this run imports the new code."""
+    version = hashlib.sha256(_code_bytes("quickrank")).hexdigest()[:12]
+    loaded = sys.modules.get("quickrank")
+    if loaded is not None and getattr(loaded, "_qr_code_version", None) != version:
+        for name in [n for n in sys.modules if n == "quickrank" or n.startswith("quickrank.")]:
+            del sys.modules[name]
+    import quickrank
+    quickrank._qr_code_version = version
+    return version
+
+
+CODE_VERSION = _fresh_quickrank_modules()     # all of quickrank/, so a change anywhere rebuilds the shop
 STOCK_EVENTS = ("place_order", "cancel_order", "reorder", "restore", "forget")
 PAGES_UNCACHED = ("checkout", "order", "orders", "wishlist", "insights")   # cheap, and must reflect the cart right now
 
@@ -182,8 +200,15 @@ def ask(sh, sess, text: str, confirmation: str | None = None) -> None:
 
 def main():
     d = ensure_artifacts()
-    sh = shop(str(d), BUILD)
+    sh = shop(str(d), BUILD + CODE_VERSION)
     from quickrank.storefront.shop import Session
+    if st.session_state.get("qr_build") != BUILD:       # new code under a running session: drop what the old built
+        if not isinstance(st.session_state.get("qr_session"), Session):
+            st.session_state.pop("qr_session", None)  # an old class's object; the browser's snapshot restores it
+        for k in ("qr_views", "qr_assistant"):
+            st.session_state.pop(k, None)
+        st.session_state.qr_vocab_sent = False
+        st.session_state.qr_build = BUILD
     sess = st.session_state.setdefault("qr_session", Session())
     st.session_state.setdefault("qr_ack", 0)
 
