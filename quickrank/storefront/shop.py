@@ -678,7 +678,8 @@ class Shop:
                 seen.add(oid)
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
-        orders.sort(key=lambda x: x[2])                    # oldest first, to recompute first-order coupons
+        # oldest first, to recompute first-order coupons; the snapshot lists newest first, which breaks ties
+        orders = [o for _, o in sorted(enumerate(orders), key=lambda e: (e[1][2], -e[0]))]
         built: list[dict] = []
         for oid, st, at, items, code, sl, addr, cancelled in orders:
             lines = [{"id": p, "title": self.title[p], "size": self.size[p], "category": self.cat[p],
