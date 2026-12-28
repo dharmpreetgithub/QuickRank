@@ -17,17 +17,23 @@ from quickrank.storefront.shop import DELIVERY_FEE, FREE_DELIVERY_FROM, MAX_VIEW
 T0 = 1_767_000_000.0          # a fixed clock for the tests
 
 
-@pytest.fixture()
-def shop(artifacts):
+@pytest.fixture(scope="module")
+def _shop(artifacts):
     b = load_bundle(str(artifacts))
     conn = db.connect(str(artifacts / "quickrank.db"))
     qty, _ = db.read_inventory(conn, b.n_stores, len(b.products))
     rows = list(conn.execute("SELECT store_id, name, city FROM stores ORDER BY store_id"))
     conn.close()
     sh = Shop(b, qty.copy(), {int(i): f"{n}, {c}" for i, n, c in rows}, _personas(b))
-    sh.now = T0
     sh.clock = lambda: sh.now
     return sh
+
+
+@pytest.fixture()
+def shop(_shop):
+    """The shop never changes state of its own (visitors' changes live in their Sessions); only the clock resets."""
+    _shop.now = T0
+    return _shop
 
 
 def stocked(shop, n=1, store=0, min_qty=3, cat=None):

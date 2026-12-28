@@ -442,6 +442,18 @@
 .qr-steps.qr-cancelled li b { text-decoration: line-through; }
 .qr-track-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .qr-paybar { display: none; }
+/* ---- discovery: collections, pack sizes, type counts --------------------------------------------------- */
+.qr-colls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.qr-coll { text-align: left; background: #fff; border: 1px solid var(--qr-line); border-radius: var(--qr-r-md); padding: 14px 16px; }
+.qr-coll:hover { border-color: var(--qr-brand); }
+.qr-coll b { display: block; font-size: 16px; }
+.qr-coll small { display: block; color: var(--qr-muted); font-size: 13px; margin-top: 2px; }
+.qr-side button small { float: right; color: var(--qr-muted); font-weight: 600; margin-left: 8px; }
+.qr-sizes { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.qr-size { text-align: left; border: 1.5px solid var(--qr-line) !important; border-radius: 10px; padding: 8px 12px !important; background: #fff !important; min-width: 104px; }
+.qr-size b, .qr-size span, .qr-size small { display: block; }
+.qr-size span { font-weight: 700; } .qr-size small { color: var(--qr-muted); font-size: 12px; }
+.qr-size.qr-on { border-color: var(--qr-brand) !important; background: var(--qr-brand-soft) !important; cursor: default; }
 .qr-orders { display: flex; flex-direction: column; gap: 10px; }
 .qr-order-row { display: flex; gap: 12px; align-items: center; }
 .qr-order-main { flex: 1; min-width: 0; text-align: left; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
@@ -495,6 +507,7 @@
   .qr-flow { grid-template-columns: 1fr; }
   .qr-h1 { font-size: 23px; }
   .qr-slots { grid-template-columns: 1fr 1fr; }
+  .qr-colls { grid-template-columns: 1fr 1fr; }
   .qr-paybar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; gap: 12px; align-items: center;
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--qr-line); box-shadow: 0 -4px 14px rgba(21, 34, 28, .08); }
   .qr-paybar > span { flex: none; } .qr-paybar small { display: block; color: var(--qr-muted); font-size: 12px; }
