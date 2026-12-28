@@ -303,3 +303,23 @@ def test_restore_only_applies_to_a_fresh_session(shop):
     shop.set_qty(s, a, 1)
     assert shop.handle(s, {"type": "restore", "snapshot": {"v": 1, "cart": [[a, 5]]}}) is None
     assert s.cart == {a: 1}
+
+
+def test_restore_recomputes_first_order_coupons_in_order(shop):
+    s = Session()
+    ids = stocked(shop, 40, min_qty=5)
+    for pid in ids[:20]:
+        shop.set_qty(s, pid, 1)
+        if shop.cart_view(s)["subtotal"] >= 260:
+            break
+    shop.handle(s, {"type": "set_coupon", "code": "WELCOME50"})
+    first = order_of(shop, s, [])
+    for pid in ids[20:]:
+        shop.set_qty(s, pid, 1)
+    second = order_of(shop, s, [])                        # same clock: the two orders have equal times
+    snap = json.loads(json.dumps(shop.snapshot(s)))
+    snap["orders"][0]["coupon"] = "WELCOME50"             # claim the welcome offer on the newer order too
+    r = Session()
+    shop.handle(r, {"type": "restore", "snapshot": snap})
+    got = {o["id"]: o["discount"] for o in r.orders}
+    assert got == {first["id"]: 50, second["id"]: 0}
