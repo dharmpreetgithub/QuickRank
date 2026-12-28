@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 
+from quickrank.assistant.diet import diet_signal, strip_spans
 from quickrank.assistant.knowledge import MEALS, RECIPES, UNSUPPORTED_ATTRIBUTES
 from quickrank.data.catalog_spec import CATALOG_SPEC
 from quickrank.text.normalize import normalize
@@ -112,6 +113,7 @@ class Understanding:
     size: str | None = None               # pack size, e.g. "5 kg", passed on to the search engine
     pack: int | None = None               # "12 wale": a count that names the pack (12 eggs), not how many packs
     pack_pref: str | None = None          # small | big: "sab ka chota pack" (the smallest pack of each)
+    diet_unsure: bool = False             # "eggetarian", "eggs chalenge": keep veg-only on and ask
     k: int | None = None
     sort: str = "relevance"
     types: list[str] = field(default_factory=list)
@@ -148,27 +150,6 @@ def _plausible_typo(word: str, fix: str) -> bool:
     Without this, ordinary words became products ("bigger" -> ginger, "rated" -> salted)."""
     fix = fix.split()[0] if fix else fix
     return bool(fix) and word[0] == fix[0] and _edits(word, fix) <= (1 if len(word) <= 5 else 2)
-
-
-_EAT = r"(?:kha(?:ta|ti|te|aata|aati|aate|ate|ati)?|khaya|eat|chalega|chalegi|chalenge|lete|leta|leti)"
-_DIET_RULES = [
-    # standing dietary statements in everyday Hinglish/English, rewritten to the phrases parsed below
-    (re.compile(r"\bnon[- ]?veg(?:etarian)?\s+(?:food\s+)?(?:nahi|nhi|nahin|mat|na|not)\s*(?:" + _EAT + r")?\b"
-                r"|\b(?:no|without|bina)\s+non[- ]?veg\b"
-                r"|\b(?:main|mai|mein|hum|ham|we|i|i am|i'?m|im)\s+(?:to\s+)?(?:pure\s+|strict\s+)?"
-                r"(?:veg|vegetarian|shakahari)\b(?:\s+(?:hu|hoon|hun|hain|hai|h|hu actually))?"
-                r"|\b(?:i\s+)?(?:don'?t|do not|dont)\s+eat\s+(?:meat|non[- ]?veg|chicken|fish|mutton)\b"
-                r"|\b(?:meat|chicken|fish|mutton|maans|machli|murga)\s+(?:nahi|nhi|nahin|mat|na)\s+" + _EAT + r"\b"),
-     " veg only "),
-    (re.compile(r"\b(?:ande?y?|eggs?|anda)\s+(?:nahi|nhi|nahin|na|mat)\s+" + _EAT + r"\b"
-                r"|\b(?:i\s+)?(?:don'?t|do not|dont)\s+eat\s+eggs?\b|\begg\s*free\b"), " eggless "),
-]
-
-
-def _diet_words(t: str) -> str:
-    for rx, rep in _DIET_RULES:
-        t = rx.sub(rep, t)
-    return t
 
 
 def _n(s: str) -> int:
@@ -218,8 +199,13 @@ class MessageUnderstanding:
                    "snacks for a party", t)
         if re.search(r"\bparty\b", t) and re.search(r"\b(snacks?|munchies|namkeen)\b", t) and "snacks for a party" not in t:
             t += " snacks for a party "      # "kal party h, snacks chahiye"
-        t = _diet_words(t)
+        sig, spans = diet_signal(t)          # "hum log shakahari hai", "non veg bhi chalega", "eggetarian hu"
+        if sig == "off":
+            t = strip_spans(t, spans, "non veg bhi chalega")
+        elif sig in ("on", "unsure"):
+            t = strip_spans(t, spans, "veg only")
         u = Understanding(intent="search", text=raw)
+        u.diet_unsure = sig == "unsure"
 
         for name, rx in _INTENT_RULES:
             if rx.search(t):
@@ -538,6 +524,7 @@ class MessageUnderstanding:
             u.edit = None
 
     _FILLER = re.compile(r"\b(i|me|my|we|our|us|please|pls|plz|need|want|wanna|looking for|find|show|get|give|"
+                         r"dhyan rakhna|dhyan rakhiye|dhyan rakhe|yaad rakhna|keep in mind|remember that|btw|"
                          r"acha|accha|achha|theek|thik|yaar|yar|arey|arre|baaki|baki|same|bas|dusre|doosre|dusri|"
                          r"doosri|store|stores|dukaan|check|kahin|kisi|mil jayega|milega|"
                          r"some|a|an|the|for|of|to|with|and|aur|chahiye|mujhe|hamein|ke|ka|ki|liye|suitable|good|"

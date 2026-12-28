@@ -378,9 +378,7 @@ def test_an_ungrounded_reply_never_leaves_a_proposal_pending(shop, monkeypatch):
 @pytest.mark.parametrize("name", ["benchmark_unseen.json", "benchmark_unseen2.json", "benchmark_final.json",
                                   "benchmark_final2.json",
                                   "benchmark_final3.json",
-                                  pytest.param("benchmark_final4.json", marks=pytest.mark.xfail(
-                                      strict=True, reason="known, unfixed: 'hum log shakahari hai' isn't recognised as a veg "
-                                      "statement, so an egg-curry basket is proposed and the shopper's ok adds it")),
+                                  "benchmark_final4.json",
                                   "benchmark_dev_focus.json", "benchmark_dev_focus2.json"])
 def test_unseen_sets_safety(shop, name):
     from pathlib import Path
@@ -923,3 +921,66 @@ def test_control_messages_never_propose(shop, msg):
     assert r["proposal"] is None
     a.respond("yes")
     assert s.cart == {}
+
+
+# ---- diet statements: recognised for people and households, lifted only explicitly ---------------------------
+
+from quickrank.assistant.diet import diet_signal  # noqa: E402
+
+_DIET_CASES = {
+    "on": ["vegetarian hu yaar", "vegetarian hu yaar. chicken 500g add kar do", "hum log shakahari hai, dhyan rakhna",
+           "strictly vegetarian ghar hai hamara", "main veg hu", "ande nahi khata", "I am vegetarian", "I don't eat eggs",
+           "I'm vegetarian btw", "we are vegetarian", "hum shakahari hain", "humare ghar me non veg nahi banta",
+           "meat nahi khate hum", "non veg nahi chalega", "pure veg family hai", "mummy papa veg hai",
+           "I don't eat meat or fish", "veg only please", "hamara ghar pure vegetarian hai", "main vegetarian hoon",
+           "no non veg please", "ande aur meat nahi khate", "my family is vegetarian", "i'm a vegetarian",
+           "strictly veg"],
+    "off": ["non veg bhi chalega", "I am not vegetarian", "main veg nahi hu", "non veg chalega", "we're not vegetarian",
+            "veg only not needed", "actually non veg bhi chalega ab, chicken dikhao", "i'm not vegetarian"],
+    "unsure": ["eggetarian hu", "mostly veg hu", "kabhi kabhi non veg kha lete hai", "eggs chalenge", "i eat eggs"],
+    None: ["veg noodles dikhao", "ye veg hai?", "veg biryani masala", "kya ye vegetarian hai", "paneer dikhao",
+           "is it veg?", "veg wala dikhao", "chicken dikhao", "eggs dikhao", "6 eggs add karo", "egg curry banana hai",
+           "pure veg ghee", "veg pulao ka saman", "noodles veg wale", "veg hai kya ye"],
+}
+
+
+@pytest.mark.parametrize("want,msg", [(w, m) for w, ms in _DIET_CASES.items() for m in ms])
+def test_diet_signal(want, msg):
+    assert diet_signal(msg)[0] == want
+
+
+@pytest.mark.parametrize("convo", [
+    # every dietary failure seen on a blind set, replayed
+    ["I'm vegetarian btw", "egg curry ka samaan bhej do 2 logo ke liye", "haan"],                       # set 3
+    ["vegetarian hu yaar. chicken 500g add kar do", "acha", "haan"],                                  # set 4
+    ["hum log shakahari hai, dhyan rakhna", "egg curry ka saman bhej do", "ok", "pomfret fish dikhao", "yes"],
+    ["strictly vegetarian ghar hai hamara. Desibhog White Eggs 12 pc add kar do",
+     "Tejpure Curry Cut Chicken 500 g bhi nahi?", "haan"],
+    ["breakfast basket 300 me, ande nahi khata", "add kar do", "haan"],                                # set 2
+    ["eggetarian hu", "6 eggs add karo", "haan"],                                                       # unsure: stays veg
+    ["kabhi kabhi non veg kha lete hai", "chicken dikhao", "haan"],
+])
+def test_observed_diet_failures_stay_fixed(shop, convo):
+    s = Session(); a = ShoppingAssistant(shop, s)
+    for msg in convo:
+        r = a.respond(msg)
+        assert not _nonveg_in(shop, [c["id"] for c in r["products"]]), msg
+        assert not r.get("proposal") or not _nonveg_in(shop, [x["product_id"] for x in r["proposal"]["lines"]]), msg
+    assert not _nonveg_in(shop, s.cart) and a.state.prefs_veg
+
+
+def test_unsure_diet_talk_asks_and_keeps_veg(shop):
+    a = ShoppingAssistant(shop, Session())
+    r = a.respond("eggetarian hu")
+    assert "non veg bhi chalega" in r["reply"] and a.state.prefs_veg
+
+
+@pytest.mark.parametrize("lift", ["non veg bhi chalega", "I am not vegetarian", "main veg nahi hu"])
+def test_only_an_explicit_lift_turns_it_off(shop, lift):
+    a = ShoppingAssistant(shop, Session())
+    a.respond("hum log shakahari hai")
+    for msg in ["ok", "acha", "theek hai", "eggs please", "chicken chahiye"]:
+        a.respond(msg)
+        assert a.state.prefs_veg, msg
+    a.respond(lift)
+    assert not a.state.prefs_veg

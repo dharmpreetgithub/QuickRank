@@ -26,6 +26,7 @@ class Plan(BaseModel):
     size: str | None = Field(default=None, max_length=20)
     pack: int | None = Field(default=None, ge=1, le=500)     # "12 wale": pieces per pack
     pack_pref: Literal["small", "big"] | None = None
+    diet_unsure: bool = False
     k: int | None = Field(default=None, ge=1, le=10)
     sort: Literal["relevance", "price_asc", "price_desc", "unit_price"] = "relevance"
     types: list[str] = Field(default_factory=list, max_length=12)

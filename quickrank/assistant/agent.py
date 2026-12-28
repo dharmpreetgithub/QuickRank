@@ -238,13 +238,24 @@ class ShoppingAssistant:
         if plan.edit in ("bigger", "smaller") and not st.last_pick and st.last_products and not plan.types \
                 and plan.intent in ("search", "inventory", "details", "help", "add_to_cart"):
             return plan.model_copy(update={"intent": "search"})   # "is the first one in a bigger pack?"
-        if plan.veg_pref == "on":
-            st.prefs_veg = True
+        was_veg = bool(st.prefs_veg)
+        if plan.veg_pref == "on" or plan.diet_unsure:
+            st.prefs_veg = True               # unclear diet talk keeps (or turns) veg-only on, and we ask below
         elif plan.veg_pref == "off":
             st.prefs_veg = None
-        if plan.veg_pref and not plan.types and not plan.meal and not plan.recipe and not plan.category \
-                and not st.last_action and plan.intent in ("search", "help", "cancel"):
-            self._diet_ack = plan.veg_pref                      # "I'm vegetarian btw": just say it's noted
+        if plan.diet_unsure:
+            self._prefix += ("(To be safe I'll keep everything vegetarian for now: no eggs, meat or fish. If eggs or "
+                             "non-veg are fine, say \"non veg bhi chalega\".) ")
+        elif plan.veg_pref == "on" and not was_veg and (plan.types or plan.meal or plan.recipe or plan.category):
+            self._prefix += "(Noted: vegetarian only from now on.) "
+        rest = [w for w in _norm(plan.query).split() if w not in (
+            "veg", "only", "non", "bhi", "chalega", "hai", "h", "ruko", "ruk", "wait", "to", "actually", "hold", "on")] \
+            or re.search(r"\b(suggest|recommend|dikhao|dikha|chahiye|batao|bata do|add|show|find|search|basket|saman|"
+                         r"samaan|ideas?|kya (?:lu|loon|banau|banaun))\b", t)
+        if (plan.veg_pref or plan.diet_unsure) and not plan.types and not plan.meal and not plan.recipe \
+                and not plan.category and not st.last_action and plan.intent in ("search", "help", "cancel") \
+                and not rest:                                    # nothing else asked: just say it's noted
+            self._diet_ack = "unsure" if plan.diet_unsure else plan.veg_pref   # "I'm vegetarian btw": noted
             return plan.model_copy(update={"intent": "help"})
         la = st.last_action
         if la and not plan.types and not plan.meal and not plan.recipe \
@@ -264,7 +275,7 @@ class ShoppingAssistant:
         if plan.edit == "swap" and la and la["intent"] in ("basket", "recipe"):
             st.swaps[plan.swap[0]] = plan.swap[1]
             return la["plan"].model_copy(update={"refs": [], "edit": None})
-        if st.prefs_veg and plan.veg is not True and plan.intent in (
+        if st.prefs_veg and plan.intent in (
                 "search", "basket", "recipe", "alternatives", "compare", "recommend", "add_to_cart", "details",
                 "inventory"):
             # a standing "veg only" holds until the shopper lifts it ("non veg bhi chalega"); a request for a
@@ -275,7 +286,7 @@ class ShoppingAssistant:
                 nonveg = nonveg or [str(self.shop.type_key[named])]
             if plan.recipe:
                 upd["veg"] = True                                   # the recipe handler explains a conflict
-            elif nonveg or plan.veg is False:
+            elif nonveg or (plan.veg is False and st.prefs_veg):
                 self._diet_conflict = nonveg or ["non-veg"]
                 upd.update({"intent": "help", "veg": True})
             else:
@@ -398,6 +409,8 @@ class ShoppingAssistant:
 
     # ---------------------------------------------------------------- handlers
     def _h_help(self, p: Plan) -> dict:
+        if self._diet_ack == "unsure":
+            return {"reply": "", "products": []}                # the note in front says it all
         if self._diet_ack == "on":
             return {"reply": "Noted: I'll keep to vegetarian products from now on (no eggs, meat or fish; dairy counts "
                              "as veg here). Say \"non veg bhi chalega\" to change that.", "products": []}
@@ -407,7 +420,9 @@ class ShoppingAssistant:
             names = [n if n == "non-veg" else self.shop.type[self.shop.type_key == n][0].lower()
                      for n in self._diet_conflict]
             veg_alt = "paneer" if (self.shop.type_key == "paneer").any() else "a vegetarian option"
-            return {"reply": f"You asked me to keep things vegetarian, so I won't show or add {_and(names)}. "
+            opener = "You asked me to keep things vegetarian" if self.state.prefs_veg else \
+                f"{_and(names).capitalize()} isn't vegetarian and you asked for veg"
+            return {"reply": f"{opener}, so I won't show or add {_and(names)}. "
                              f"I can suggest something veg instead (for example {veg_alt}), or say \"non veg bhi "
                              "chalega\" if you want to lift the veg-only setting.", "products": []}
         return {"reply": self._unsupported_note(p) +
