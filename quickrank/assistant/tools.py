@@ -58,6 +58,25 @@ class CartIn(BaseModel):
     items: list[CartLine] = Field(default_factory=list, max_length=20)
 
 
+class ChangeLine(BaseModel):
+    product_id: int = Field(ge=0)
+    qty: int = Field(ge=0, le=20, description="with mode=add: how many to add; with mode=set: the new quantity "
+                                              "(0 removes it)")
+    mode: Literal["add", "set"] = "add"
+
+
+class ChangeIn(BaseModel):
+    changes: list[ChangeLine] = Field(default_factory=list, max_length=20)
+    confirmation: str | None = Field(default=None, description="token from a proposal the user accepted")
+
+    @field_validator("confirmation")
+    @classmethod
+    def _token(cls, v):
+        if v is not None and not v.startswith("cnf-"):
+            raise ValueError("not a confirmation token")
+        return v
+
+
 class AddIn(BaseModel):
     items: list[CartLine] = Field(default_factory=list, max_length=20)
     confirmation: str | None = Field(default=None, description="token from a proposal the user accepted")
@@ -82,8 +101,11 @@ class Toolbox:
         "find_substitutes": (SubstitutesIn, "In-stock alternatives chosen by QuickRank's substitution model."),
         "get_recommendations": (RecommendIn, "Picked for you (personal history), bestsellers, or similar items."),
         "calculate_cart": (CartIn, "Bill for the current cart, or for the cart plus the given items."),
-        "add_to_cart": (AddIn, "Propose adding items (returns a confirmation token). With an accepted token, "
-                               "adds them. Never call with a token the user has not accepted."),
+        "propose_cart_change": (ChangeIn, "Propose a cart change: add items, set a quantity, or remove (set 0). "
+                                          "Returns a confirmation token and changes nothing. With a token the user "
+                                          "accepted, applies exactly that proposal. Never call with a token the user "
+                                          "has not accepted."),
+        "add_to_cart": (AddIn, "Older name for propose_cart_change with add-only items (kept for API clients)."),
     }
 
     def __init__(self, shop: Shop, session: Session):
@@ -235,38 +257,68 @@ class Toolbox:
                 "note": "delivery fee and threshold are simulated"}
 
     def _add_to_cart(self, a: AddIn) -> dict:
+        r = self._propose_cart_change(ChangeIn(changes=[ChangeLine(product_id=i.product_id, qty=i.qty)
+                                                        for i in a.items], confirmation=a.confirmation))
+        return {**r, "status": "added"} if r["status"] == "applied" else r     # the old name's status
+
+    def _propose_cart_change(self, a: ChangeIn) -> dict:
         if a.confirmation is None:              # proposal only: nothing changes
-            if not a.items:
-                raise ToolError("nothing to add")
+            if not a.changes:
+                raise ToolError("nothing to change")
             stock = self._stock()
             lines, problems = [], []
-            for it in a.items:
+            for it in a.changes:
                 pid = self._check_pid(it.product_id)
-                if not stock[pid]:
+                have = self.s.cart.get(pid, 0)
+                target = have + it.qty if it.mode == "add" else it.qty
+                if target > have and not stock[pid]:
                     problems.append(f"{self.shop.title[pid]} is out of stock here")
                     continue
-                qty = min(it.qty, int(self.shop.qty[self.s.store, pid]), 20)
-                lines.append({"product_id": pid, "qty": qty, "title": self.shop.title[pid],
-                              "price": float(self.shop.price[pid]), "line_total": float(self.shop.price[pid]) * qty})
+                asked = target
+                target = min(target, max(have, int(self.shop.qty[self.s.store, pid])), 20)
+                if target == have:
+                    if asked > have:
+                        problems.append(f"only {int(self.shop.qty[self.s.store, pid])} of {self.shop.title[pid]} "
+                                        f"in stock here, and you already have {have}")
+                    else:
+                        problems.append(f"{self.shop.title[pid]} is already {have} in your cart" if have
+                                        else f"{self.shop.title[pid]} is not in your cart")
+                    continue
+                if target < asked:                   # capped by stock or the per-item limit: say so
+                    left = int(self.shop.qty[self.s.store, pid])
+                    problems.append(f"only {left} of {self.shop.title[pid]} in stock here, so {target}, not {asked}"
+                                    if left < min(asked, 20) else f"at most 20 of one item, so {target}, not {asked}")
+                price = float(self.shop.price[pid])
+                lines.append({"product_id": pid, "title": self.shop.title[pid], "price": price, "from_qty": have,
+                              "to_qty": target, "qty": target - have if target > have else 0,
+                              "action": "add" if have == 0 else ("remove" if target == 0 else "change"),
+                              "line_total": price * max(target - have, 0)})
             if not lines:
-                raise ToolError("; ".join(problems) or "nothing to add")
+                raise ToolError("; ".join(problems) or "nothing to change")
             token = "cnf-" + secrets.token_hex(4)
             self._pending = {token: lines}           # one live proposal at a time
             return {"status": "needs_confirmation", "confirmation": token, "lines": lines, "problems": problems,
                     "lines_total": round(sum(x["line_total"] for x in lines), 2),
-                    "bill_after": self._bill([{"product_id": x["product_id"], "qty": x["qty"]} for x in lines])}
+                    "bill_after": self._bill_target({x["product_id"]: x["to_qty"] for x in lines})}
         lines = self._pending.pop(a.confirmation, None)
         if lines is None:
-            raise ToolError("that confirmation has expired or was never issued; nothing was added")
+            raise ToolError("that confirmation has expired or was never issued; nothing was changed")
         added, failed = [], []
         for x in lines:
             try:
-                self.shop.set_qty(self.s, x["product_id"], self.s.cart.get(x["product_id"], 0) + x["qty"])
+                self.shop.set_qty(self.s, x["product_id"], x["to_qty"])
                 added.append(x)
             except ValueError as e:
                 failed.append(f"{x['title']}: {e}")
         self._pending.clear()
-        return {"status": "added", "added": added, "failed": failed, "bill": self._bill([])}
+        return {"status": "applied", "added": added, "failed": failed, "bill": self._bill([])}
+
+    def _bill_target(self, target: dict) -> dict:
+        cart = {**self.s.cart, **target}
+        probe = Session(store=self.s.store, persona=self.s.persona, cart={k: v for k, v in cart.items() if v > 0})
+        v = self.shop.cart_view(probe)
+        return {k: v[k] for k in ("count", "subtotal", "delivery_fee", "total", "to_free", "free_delivery_from",
+                                  "unavailable")}
 
     def cancel_pending(self) -> bool:
         had = bool(self._pending)

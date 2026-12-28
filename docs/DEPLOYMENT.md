@@ -28,7 +28,7 @@
 ```
 artifacts.yml (manual) ─► download ESCI, train everything, evaluate ─► GitHub Release artifacts-v2
 git push main ─► ci.yml
-   test    lint + 107 tests
+   test    lint + 139 tests
    demo    clean install of demo/requirements.txt → visitor flow on the real release → storefront in headless Chrome
    docker  build (bakes in the release) → smoke test → restart → smoke test → push to ghcr.io (main only)
    deploy  Azure login (OIDC) → offer/spending-limit guard → create or update the Container App

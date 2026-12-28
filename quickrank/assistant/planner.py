@@ -24,6 +24,9 @@ class Plan(BaseModel):
     qty: int | None = Field(default=None, ge=1, le=20)
     qty_requested: int | None = Field(default=None, ge=0)
     size: str | None = Field(default=None, max_length=20)
+    pack: int | None = Field(default=None, ge=1, le=500)     # "12 wale": pieces per pack
+    pack_pref: Literal["small", "big"] | None = None
+    diet_unsure: bool = False
     k: int | None = Field(default=None, ge=1, le=10)
     sort: Literal["relevance", "price_asc", "price_desc", "unit_price"] = "relevance"
     types: list[str] = Field(default_factory=list, max_length=12)
@@ -33,6 +36,13 @@ class Plan(BaseModel):
     refers_to_previous: bool = False
     unsupported: list[str] = Field(default_factory=list)
     corrections: dict = Field(default_factory=dict)
+    cart_op: Literal["remove", "set", "inc", "clear"] | None = None
+    edit: Literal["budget", "veg_on", "veg_off", "cheaper", "other", "bigger", "smaller", "swap", "qty",
+                  "drop", "again", "line_qty", "extend", "people", "resize", "swap_text"] | None = None
+    number: float | None = Field(default=None, ge=0)
+    swap: list[str] = Field(default_factory=list, max_length=2)   # type keys, or words for swap_text
+    veg_pref: Literal["on", "off"] | None = None
+    category: str | None = Field(default=None, max_length=40)
     planner: str = "rules"
 
     @field_validator("meal")

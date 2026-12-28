@@ -58,7 +58,9 @@ class Shop:
         self.size = p.size_text.to_numpy(object)
         self.size_base = p.size_base.to_numpy(float)
         self.size_unit = p.size_unit.to_numpy(object)
-        self.veg = p.veg.to_numpy(bool)
+        # the simulated catalogue marks some non-veg flavours veg ("Chicken Instant Noodles"); trust the title too
+        from quickrank.data.catalog_checks import veg_contradictions
+        self.veg = p.veg.to_numpy(bool) & ~veg_contradictions(p).to_numpy(bool)
         self.cat = p.category.to_numpy(object)
         self.type = p.type_display.to_numpy(object)
         self.type_id = p.type_id.to_numpy(int)
@@ -400,7 +402,7 @@ def mispriced(products) -> np.ndarray:
     The storefront hides such products rather than invent a price; a release built with the fixed
     simulator has none, so nothing is hidden there."""
     from quickrank.data.catalog_checks import validate_catalog
-    bad = {i["product_id"] for i in validate_catalog(products) if i["severity"] == "error"}
+    bad = {i["product_id"] for i in validate_catalog(products) if i["severity"] == "error" and i["check"] != "veg_flag"}
     ids = products.product_id.to_numpy() if "product_id" in products else np.arange(len(products))
     return np.isin(ids, list(bad))
 

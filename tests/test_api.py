@@ -198,3 +198,19 @@ def test_assistant_conversation_over_http(artifacts, creds):
         h2 = tok(c, "shopper2", other)
         assert c.post(url, json={"text": "hi"}, headers=h2).status_code == 404
         assert "/v1/assistant/conversations/{cid}/messages" in c.get("/openapi.json").json()["paths"]
+
+
+def test_assistant_yes_button_confirms_only_its_own_proposal(artifacts, creds):
+    with client(artifacts) as c:
+        h = tok(c, "shopper", creds["shopper"])
+        cid = c.post("/v1/assistant/conversations", json={"store_id": 4}, headers=h).json()["conversation_id"]
+        url = f"/v1/assistant/conversations/{cid}/messages"
+        c.post(url, json={"text": "milk"}, headers=h)
+        old = c.post(url, json={"text": "add the first one"}, headers=h).json()["proposal"]["confirmation"]
+        new = c.post(url, json={"text": "add the second one"}, headers=h).json()["proposal"]["confirmation"]
+        r = c.post(url, json={"text": "yes", "confirmation": old}, headers=h).json()
+        assert "no longer active" in r["reply"]
+        assert c.get(f"/v1/assistant/conversations/{cid}/cart", headers=h).json()["count"] == 0
+        c.post(url, json={"text": "yes", "confirmation": new}, headers=h)
+        assert c.get(f"/v1/assistant/conversations/{cid}/cart", headers=h).json()["count"] == 1
+        assert c.post(url, json={"text": "yes", "confirmation": "not-a-token"}, headers=h).status_code == 422

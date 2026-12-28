@@ -20,11 +20,13 @@ first visit afterwards was observed:
   butter (buter → butter), 500 g, in the dark store. Setting "Neeldhara Garlic Butter 500 g" out of stock
   removed it from the results and listed two in-stock substitutes; "Reset this store" restored it.
 
-**The storefront (branch `dev/storefront`; tested locally and in CI, not yet on the live app).** The tabbed
-demo page above is replaced by a quick-commerce storefront: header with store and delivery estimate, one
+**The storefront (live on `main` since 27 Dec 2026, merged in PRs #9–#11).** The tabbed demo page above was
+replaced by a quick-commerce storefront: header with store and delivery estimate, one
 search box with instant suggestions, category tiles and shelves, category pages with filters, product
 pages, a cart drawer, store and shopper switching, a demo checkout and a "How QuickRank works" page.
-The live app keeps the tabbed page until this branch is merged into `main`.
+It also hosts the shopping assistant ("Ask"). **Measured on the deployed app (27 Dec 2026)**, read from the
+process and its container on the page itself (`data-mem-*`): 0.5–0.65 GB resident after full desktop and mobile
+journeys, 1.3 GB peak during the first-start download and checksum, under a 3,072 MB container limit.
 
 | On screen | Source |
 |---|---|

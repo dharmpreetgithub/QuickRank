@@ -97,9 +97,9 @@ above are seen on the next message. Design and evaluation: [ASSISTANT.md](ASSIST
 | endpoint | body | returns |
 |---|---|---|
 | `POST /v1/assistant/conversations` | `{"store_id": 4}` | `201 {"conversation_id", "store_id", "store", "planner", "note"}` |
-| `POST /v1/assistant/conversations/{id}/messages` | `{"text": "breakfast for 4 under 300"}` (1–300 chars) | `{"reply", "products", "proposal", "cart", "plan", "trace", "grounding", "usage", "ms"}` |
+| `POST /v1/assistant/conversations/{id}/messages` | `{"text": "breakfast for 4 under 300"}` (1–300 chars); optional `"confirmation": "cnf-…"` confirms only that proposal (a Yes button) | `{"reply", "products", "proposal", "cart", "plan", "trace", "grounding", "usage", "ms"}` |
 | `GET /v1/assistant/conversations/{id}/cart` | | `{"items", "count", "subtotal", "delivery_fee", "total", "to_free"}` |
-| `GET /v1/assistant/tools` | | the 8 tools with descriptions and JSON input schemas |
+| `GET /v1/assistant/tools` | | the tools with descriptions and JSON input schemas (`propose_cart_change` is the only one that mutates, and only with a token; `add_to_cart` is its older add-only name) |
 
 ```bash
 CID=$(curl -s -X POST $API/v1/assistant/conversations -H "authorization: Bearer $TOKEN" \

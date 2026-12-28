@@ -360,7 +360,7 @@ function controller(root) {
         <span data-foot="${p.id}" data-p='${esc(JSON.stringify({ id: p.id, in_stock: p.in_stock, left: p.left, title: p.title }))}'>${stepper(p)}</span>
       </div>`).join("");
     const prop = m.proposal && isLast && S.data.chat_pending ? `<div class="qr-chat-confirm">
-        <button class="qr-primary qr-small" data-act="ask_yes" data-token="${esc(m.proposal.confirmation || "")}">Yes, add ${m.proposal.lines.length} item${m.proposal.lines.length > 1 ? "s" : ""}</button>
+        <button class="qr-primary qr-small" data-act="ask_yes" data-token="${esc(m.proposal.confirmation || "")}">${m.proposal.lines.every((l) => !l.action || l.action === "add") ? `Yes, add ${m.proposal.lines.length} item${m.proposal.lines.length > 1 ? "s" : ""}` : "Yes, change my cart"}</button>
         <button class="qr-secondary qr-small" data-act="ask_no">No</button></div>` : "";
     const plan = Object.entries(m.plan || {}).filter(([k]) => !["planner"].includes(k))
       .map(([k, v]) => `<code>${esc(k)}=${esc(typeof v === "object" ? JSON.stringify(v) : v)}</code>`).join(" ");

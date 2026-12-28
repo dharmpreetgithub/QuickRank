@@ -12,11 +12,12 @@ public Streamlit demo: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app. T
 storefront (search, categories, cart, store switching, demo checkout) where every search runs the real
 models; prices, stock and stores are simulated and labelled so ([docs/DEMO.md](docs/DEMO.md)).
 
-It also has a **grounded shopping assistant** ("breakfast for 4 under ₹300", "ingredients for paneer butter
-masala", "compare these", "add the second one") that plans each request and carries it out with eight typed
-tools over the same search, ranking, inventory and cart. Products and prices only come from tool results,
-replies are verified against them, and nothing goes into the cart until the shopper says yes
-([docs/ASSISTANT.md](docs/ASSISTANT.md)).
+It also has a **grounded shopping assistant** ("breakfast for 4 under ₹300", "make it 400", "no eggs, veg only",
+"add 1 milk and 1 bread", "no I meant the other one", "bread 2 kar do") that understands the request, resolves it
+against the conversation (pending proposal, last request, lists shown, a standing veg preference) and carries it
+out with typed tools over the same search, ranking, inventory and cart. Products and prices only come from tool
+results, replies are verified against them, and the cart changes only when the shopper says yes to a specific
+proposal ([docs/ASSISTANT.md](docs/ASSISTANT.md)).
 
 | | Result | Data |
 |---|---|---|
@@ -25,10 +26,11 @@ replies are verified against them, and nothing goes into the cart until the shop
 | End to end: retrieve + re-rank | NDCG@10 +0.041 over retrieval order (p < 0.001); **7.7 ms p50** in-process over 1.2M products | Amazon ESCI, human labels |
 | Stock-aware, debiased, personalised | NDCG@10 **0.823** vs 0.510 (stock-blind BM25), 0% out-of-stock in top 10 | simulated shoppers |
 | Serving | dark-store search **1.3 ms p50**, ~500 req/s on one worker (2 vCPU) | measured |
-| Shopping assistant | 68 benchmark conversations: 100% safety invariants (real prices, budgets, cart only on confirmation, no unsupported claims); first runs on held-out sets 14/16 and 16/21 fully correct; 3 ms p50 per turn | fixed benchmarks, simulated store |
+| Shopping assistant | latest blind-written set (50 conversations, 16 on diet statements and conflicts), official first run: **0 dietary violations, 0 cart changes without a valid confirmation** (11 and 1 on `main`), 31/50 conversations fully correct (6/50 on `main`), 88.9% of requests understood, 2 wrong-product turns, 23 quantity/pack-size errors, 0 crashes; ~1 ms p50 per turn, rule planner, no LLM | blind and development sets, simulated store |
 
 Simulated and real results are kept apart everywhere; details and confidence intervals are in
-[docs/EVALUATION.md](docs/EVALUATION.md).
+[docs/EVALUATION.md](docs/EVALUATION.md). How every component works, from BM25 to the confirmation token:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Dark-store search (simulated store, live stock) | Real Amazon catalog (1.2M products) |
 |---|---|
@@ -90,10 +92,10 @@ These came out of testing on real data, and each changed the design:
 
 | Item | State | Evidence |
 |---|---|---|
-| Tests (107) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
+| Tests (139) and lint | passing | GitHub Actions `ci`; the `demo` job also drives the storefront in headless Chrome at desktop and mobile widths |
 | Docker image | builds with the release baked in; boots and serves both engines | CI `docker` job: `scripts/smoke_test.py` (search, stock-aware ranking, ESCI catalog, UI, metrics), then restart and test again; pushed to `ghcr.io/dharmpreetgithub/quickrank` |
 | Model release `artifacts-v2` | published | [release](https://github.com/dharmpreetgithub/QuickRank/releases/tag/artifacts-v2): `quickrank-artifacts.tar.gz`, 1,318,098,891 bytes, sha256 `42f05385…b803`, built by workflow run 50617717679 |
-| Public demo (Streamlit) | **live**: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app (deployed from `main`; reboot recovery tested 26 Dec 2026) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, peak 1.2 GB under a 2.7 GB limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
+| Public demo (Streamlit) | **live**: https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app (deployed from `main`; reboot recovery tested 26 Dec 2026) | `demo/streamlit_app.py`: same models and full catalog, identical results to the API engine on 8,955 of 8,956 ESCI test queries, measured on the deployed app: ~0.65 GB resident after full journeys, 1.3 GB start-up peak, 3 GB container limit (docs/DEMO.md). Streamlit hosts the demo page only; the FastAPI API is not public |
 | Shopping assistant | implemented in the API (`/v1/assistant/*`) and the storefront ("Ask"); deterministic planner by default, LLM planner optional (not evaluated on a real model: needs an API key) | [docs/ASSISTANT.md](docs/ASSISTANT.md), [docs/ASSISTANT_EVAL.md](docs/ASSISTANT_EVAL.md) |
 | Model release `artifacts-v3` (corrected pricing) | **candidate, not published** | retrained and compared on identical sessions: NDCG@10 0.8228 → 0.8232, no regression ([docs/MODEL_COMPARISON_V3.md](docs/MODEL_COMPARISON_V3.md)) |
 | FastAPI API | implemented, CI-tested in Docker, **not publicly deployed** | Hugging Face requires PRO for Docker Spaces (HTTP 402). Every no-card host is too small for its 3.7 GB, and the Azure for Students sign-up failed, so the Azure deploy job stays dormant (DEPLOYMENT.md) |
@@ -103,7 +105,7 @@ These came out of testing on real data, and each changed the design:
 ```bash
 pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 grep -v '^torch' requirements-dev.txt | pip install -r /dev/stdin
-make test                     # 107 tests, ~3 min (builds a small simulated world)
+make test                     # 139 tests, ~3 min (builds a small simulated world)
 export QR_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m quickrank.pipeline --out artifacts/quickcommerce --quick   # small world in ~2 min
 make serve                    # http://localhost:8000  (UI), /docs (OpenAPI)
@@ -129,7 +131,7 @@ quickrank/
   engine.py        query → retrieval → features → model → business rules (shared offline/online)
   pipeline.py      simulator: log, learn, train, register      evaluate.py   held-out simulator evaluation
 artifacts/         every report the numbers above come from (models are release assets)
-docs/              DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · DEMO · ASSISTANT · INTERVIEW ·
+docs/              ARCHITECTURE · DESIGN · EVALUATION · API · DATA_MODEL · DEPLOYMENT · DEMO · ASSISTANT · INTERVIEW ·
                    MODEL_COMPARISON_V3 · CATALOG_VALIDATION · figures/
 demo/              Streamlit public demo: storefront UI (storefront/), shop back end, catalog_lite engine, no PyTorch
 .github/workflows  ci (lint, tests, Docker build + smoke test) · artifacts (rebuild + release) · deploy (Azure Container Apps)
@@ -143,10 +145,15 @@ demo/              Streamlit public demo: storefront UI (storefront/), shop back
   (0.90+) use large pretrained transformers; a cross-encoder for the top 20 is the clear next step.
 - The simulated catalogue in release `artifacts-v2` has a pack-pricing units bug (80 of 3,355 SKUs, e.g.
   "Apple 1 kg" at Rs 16,000+). It is fixed in the simulator code with regression tests and a catalogue
-  validator ([docs/CATALOG_VALIDATION.md](docs/CATALOG_VALIDATION.md)). A retrained v3 candidate scores
+  validator ([docs/CATALOG_VALIDATION.md](docs/CATALOG_VALIDATION.md)). It also flags 24 "Chicken Instant Noodles"
+  marked vegetarian. A title guard (meat/fish/egg words withdraw the flag, never grant it) hides them from veg
+  shoppers, and the simulator is fixed. It is a consistency check for this simulated catalogue, not a veg
+  classifier: a real catalogue needs the packaged-food veg mark from supplier data ([docs/ASSISTANT.md](docs/ASSISTANT.md#vegetarian-flag)). A retrained v3 candidate scores
   NDCG@10 0.8232 vs 0.8228 on the same sessions (no regression; [docs/MODEL_COMPARISON_V3.md](docs/MODEL_COMPARISON_V3.md));
   it is not published yet, so the release metrics above are still v2's. The price features turn out to
   carry no signal in this simulator (its shoppers ignore price); the ESCI results are unaffected.
+- The shopping assistant's planner is rule-based. On genuinely new conversations it fully handled about half on
+  the first run; an LLM planner (implemented, off by default) is the intended fix and has not been evaluated.
 - The demo runs a single worker with in-memory stock; SQLite is not durable across container restarts.
   DESIGN §8 lists what changes for multiple workers and regions.
 
