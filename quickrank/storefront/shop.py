@@ -597,7 +597,7 @@ class Shop:
         # No query word occurs in any product and the query names no category or product type: the results
         # come from the dense (meaning) channel alone. Usually right for a misspelling ("biskit"), but for
         # gibberish they are just the nearest items, so the page says so instead of looking like a match.
-        interp["keyword_match"] = bool(pq.category_id is not None or pq.type_hints
+        interp["keyword_match"] = bool(not pq.tokens or pq.category_id is not None or pq.type_hints
                                        or self.eng.retriever.bm25.score(pq.tokens).any())
         base = [int(i) for i in np.asarray(r.ids, int) if not self.hidden[int(i)]]
         out = {"page": "search", "query": q, "interpretation": interp, "sort": sort, "filters": flt,

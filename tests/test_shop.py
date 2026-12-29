@@ -210,3 +210,4 @@ def test_search_says_when_no_query_word_matches(shop):
     assert shop.search(s, "milk", amazon=False)["interpretation"]["keyword_match"] is True
     v = shop.search(s, "xyzzqq", amazon=False)
     assert v["interpretation"]["keyword_match"] is False     # results are dense-only nearest items
+    assert shop.search(s, "1kg", amazon=False)["interpretation"]["keyword_match"] is True   # size only: no words
