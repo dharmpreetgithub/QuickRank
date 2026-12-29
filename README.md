@@ -41,7 +41,7 @@ e-commerce search can ignore:
 
 - **Query understanding:** spelling correction, a Hinglish lexicon with romanisation variants, pack sizes
   (`1kg` → 1,000 g), brands and stems.
-- **Hybrid retrieval:** BM25F, a two-tower encoder with a FAISS IVF index, and a category channel, fused with
+- **Hybrid retrieval:** BM25F, a dense encoder with an IVF index, and a category channel, fused with
   reciprocal-rank fusion.
 - **Ranking:** a from-scratch LambdaMART trained on simulated clicks with inverse-propensity weights, with
   per-shopper personalisation features.
@@ -64,7 +64,7 @@ flowchart LR
     Q["query: 'pyaaz 1kg'"] --> QU["Query understanding<br/>normalise · size · SymSpell<br/>Hinglish lexicon · brands"]
   end
   QU --> R1["BM25F<br/>top 150"]
-  QU --> R2["two-tower + FAISS IVF<br/>top 150"]
+  QU --> R2["dense encoder + IVF<br/>top 150"]
   QU --> R3["category channel<br/>top 60"]
   R1 & R2 & R3 --> F["RRF fusion (k = 60)"]
   INV["per-store stock"] --> S
@@ -100,7 +100,7 @@ Component details, from BM25 to the confirmation token: [docs/ARCHITECTURE.md](d
 |---|---|
 | Language | Python 3.13 |
 | Retrieval | own BM25F and vectorised BM25, FAISS (IVF), reciprocal-rank fusion |
-| Models | PyTorch two-tower encoders (training), NumPy inference in the demo; own LambdaMART; LightGBM LambdaMART |
+| Models | dense encoders (NumPy for the dark store; PyTorch two-tower for the catalogue, run in NumPy in the demo); own LambdaMART; LightGBM LambdaMART |
 | Text | SymSpell-style spelling correction, curated Hinglish lexicon, romanisation variants |
 | Data | NumPy, pandas, PyArrow, SciPy, scikit-learn |
 | Service | FastAPI, Starlette, Pydantic, uvicorn, PyJWT, Redis (optional cache), SQLite, Prometheus client |
@@ -136,7 +136,7 @@ never trains; it downloads a pinned release and verifies its checksum.
 |---|---|---|
 | Query understanding | normalise and extract size → join split compounds → romanisation variants for unknown tokens → SymSpell → longest-match Hinglish lexicon → brands → stems | `quickrank/text/` |
 | Lexical retrieval | BM25F over title, brand, type and category fields | `quickrank/retrieval/` |
-| Dense retrieval | two-tower encoder (hashed word and character n-grams), FAISS IVF (48 lists, nprobe 8 in the dark store; 4,096 lists, nprobe 32 for 1.2M products) | `quickrank/models/`, `quickrank/retrieval/` |
+| Dense retrieval | dark store: TF-IDF over character n-grams, projected by an SVD-initialised matrix fine-tuned on clicks (NumPy), IVF with 48 lists, nprobe 8. Catalogue: PyTorch two-tower over hashed word and character n-grams, FAISS IVF with 4,096 lists, nprobe 32 | `quickrank/retrieval/dense.py`, `quickrank/models/` |
 | Fusion | reciprocal-rank fusion, k = 60 | `quickrank/retrieval/` |
 | Ranking (simulated store) | own LambdaMART on 30 features (query, product, match, personalisation); labels skip 0 / click 1 / purchase 2 | `quickrank/ranking/` |
 | Position bias | click propensities estimated from randomised searches; inverse-propensity weights 1/max(p, 0.1) | `quickrank/ranking/` |
