@@ -4,9 +4,9 @@
 
 | Option | Free tier fit | Verdict |
 |---|---|---|
-| Hugging Face Spaces, Docker SDK | 2 vCPU, 16 GB RAM | **not available**: since mid-2026 a free account gets HTTP 402 "hosting Gradio and Docker Spaces on free cpu-basic requires a PRO subscription" (verified by our CI deploy job on 20 Dec 2026 for account `chaos-claude-2preet1`). Static Spaces are still free but cannot run Python. |
+| Hugging Face Spaces, Docker SDK | 2 vCPU, 16 GB RAM | **not available** (the original target, abandoned): since mid-2026 a free account gets HTTP 402 "hosting Gradio and Docker Spaces on free cpu-basic requires a PRO subscription" (verified by our CI deploy job on 20 Dec 2026 for account `chaos-claude-2preet1`). Static Spaces are still free but cannot run Python. |
 | Render / Railway / Koyeb free | 512 MB RAM, sleep when idle | too little memory: the service peaks at ~3.5 GB RSS with the 1.2M-product catalog |
-| Azure Container Apps on **Azure for Students** | consumption plan up to 4 vCPU / 8 GiB; $100 credit, no payment card, subscription is disabled (not billed) when the credit runs out | **chosen**, pending the account owner's sign-up |
+| Azure Container Apps on **Azure for Students** | consumption plan up to 4 vCPU / 8 GiB; $100 credit, no payment card, subscription is disabled (not billed) when the credit runs out | was the plan; **not in use**: the sign-up did not accept the university email (see below) |
 | Oracle Cloud Always Free, Fly.io, Cloud Run | need a payment card at sign-up | not used (no spending risk without approval) |
 
 ## Current situation (26 Dec 2026)
@@ -28,8 +28,9 @@
 ```
 artifacts.yml (manual) ─► download ESCI, train everything, evaluate ─► GitHub Release artifacts-v2
 git push main ─► ci.yml
-   test    lint + 139 tests
-   demo    clean install of demo/requirements.txt → visitor flow on the real release → storefront in headless Chrome
+   test    ruff + pytest (567 tests) + catalogue validation
+   demo    clean install of demo/requirements.txt → visitor flow on the real release → storefront, commerce and
+           discovery browser tests in headless Chrome at 1280 and 375 px
    docker  build (bakes in the release) → smoke test → restart → smoke test → push to ghcr.io (main only)
    deploy  Azure login (OIDC) → offer/spending-limit guard → create or update the Container App
            → the same smoke test against the public URL

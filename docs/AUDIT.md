@@ -1,6 +1,8 @@
 # Final audit (security, reliability, performance, quality)
 
-Each finding is listed with its fix and how the fix is verified.
+Each finding is listed with its fix and how the fix is verified. This audit was written when Hugging Face Spaces
+was the deployment target; that host was abandoned (HTTP 402, see DEPLOYMENT.md). The public demo now runs on
+Streamlit Community Cloud and the FastAPI service is not publicly deployed.
 
 ## Security
 
@@ -53,4 +55,4 @@ No secrets are in the repository, and `.gitignore` excludes data and model binar
 ## Not verified in this environment (needs the account owner)
 
 - Docker build and container run: no Docker daemon here. CI builds and smoke-tests the image on first push. The entrypoint was tested directly from an empty data directory.
-- GitHub Actions runs, and the Hugging Face deployment: they need repository access and an HF account (see DEPLOYMENT.md).
+- GitHub Actions runs: they needed repository access (since verified: CI runs on every push). The Hugging Face deployment was abandoned (see DEPLOYMENT.md).

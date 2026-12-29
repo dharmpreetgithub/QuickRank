@@ -254,6 +254,8 @@ function controller(root) {
         ${i.size ? `<span class="qr-pill">size ${esc(i.size)}</span>` : ""}${i.category ? `<span class="qr-pill">${esc(i.category)}</span>` : ""}
         <span style="color:var(--qr-muted)">· you typed “${esc(i.query)}”</span></div>`
       : (i.size || i.category ? `<div class="qr-interp">Understood ${i.category ? `<span class="qr-pill">${esc(i.category)}</span>` : ""}${i.size ? `<span class="qr-pill">size ${esc(i.size)}</span>` : ""}</div>` : "");
+    const weak = i.keyword_match === false && v.products.length
+      ? `<div class="qr-interp qr-interp-weak">No product matches the words “${esc(i.query)}”. These are the closest items by meaning, from the embedding search; check the spelling or try another word.</div>` : "";
     const store = S.data.meta.stores.find((s) => s.id === S.data.state.store);
     const results = v.products.length ? `<div class="qr-grid">${v.products.map(card).join("")}</div>`
       : `<div class="qr-empty"><h3>Nothing in stock at ${esc(store.name)} for this</h3><p>Try fewer words, remove a filter, switch store, or look at the alternatives below.</p>
@@ -262,7 +264,7 @@ function controller(root) {
         <p>Exact matches that are out of stock here, with in-stock substitutes chosen by the substitution model.</p></div></div>
         ${v.unavailable.map((u) => `<div class="qr-unavail-row">${card(u.product)}<div><h4>In-stock alternatives</h4>
           ${u.substitutes.length ? `<div class="qr-grid">${u.substitutes.map(card).join("")}</div>` : "<p class='qr-count'>No close substitute in stock.</p>"}</div></div>`).join("")}</div>` : "";
-    return `${changed}
+    return `${changed}${weak}
       <div class="qr-section-h" style="margin-top:4px"><div><h2>In stock at ${esc(store.name)}</h2><p>${v.products.length} products · ranked for ${esc(S.data.meta.personas[S.data.state.persona].label.toLowerCase())}</p></div><span class="qr-tag-sim">SIMULATED STORE</span></div>
       ${filterBar(v, "search")}${v.sort_scope ? `<div class="qr-note qr-scope">Sorted within ${esc(v.sort_scope.type.toLowerCase())} only; ${v.sort_scope.left_out} other matches are not shown. <button class="qr-link" data-act="relevance">Sort by relevance</button> to see everything.</div>` : ""}${results}${unav}${amazon(v.amazon)}`;
   }

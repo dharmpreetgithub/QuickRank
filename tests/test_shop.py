@@ -203,3 +203,11 @@ def test_amazon_results_are_cached_per_query(shop):
     finally:
         shop.catalog = old
         shop._amazon_cache.clear()
+
+
+def test_search_says_when_no_query_word_matches(shop):
+    s = Session()
+    assert shop.search(s, "milk", amazon=False)["interpretation"]["keyword_match"] is True
+    v = shop.search(s, "xyzzqq", amazon=False)
+    assert v["interpretation"]["keyword_match"] is False     # results are dense-only nearest items
+    assert shop.search(s, "1kg", amazon=False)["interpretation"]["keyword_match"] is True   # size only: no words
