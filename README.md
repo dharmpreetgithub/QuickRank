@@ -2,21 +2,23 @@
 
 [![ci](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dharmpreetgithub/QuickRank/actions/workflows/ci.yml)
 
+**[▶ Live demo](https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app)** · **[GitHub repository](https://github.com/dharmpreetgithub/QuickRank)** · [Architecture](docs/ARCHITECTURE.md) · [Evaluation](docs/EVALUATION.md) · [API](docs/API.md) · [Demo walkthrough](docs/DEMO_WALKTHROUGH.md)
+
 **Stock-aware, personalised product search and ranking for 10-minute grocery delivery, with a demo storefront
 and a rule-based shopping assistant.** QuickRank understands how people type (`pyaaz 1kg`, `doodh`, `mlik`),
 finds candidates with keyword and embedding search, ranks them with LambdaMART trained on position-debiased
 clicks, and never shows what the shopper's dark store can't deliver right now. The same retrieval and ranking
 stack is evaluated on real Amazon search data (1.2M products, human relevance labels).
 
-**Live demo:** https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app (Streamlit Community Cloud, deployed
-from `main`). Community Cloud puts the app to sleep after 12 hours without visitors; the next visit wakes it,
+**Live demo:** [quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app](https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app)
+(Streamlit Community Cloud, deployed from `main`). Community Cloud puts the app to sleep after 12 hours without visitors; the next visit wakes it,
 which can take a few minutes.
 
 > QuickRank is a portfolio project. It is not affiliated with, or integrated with, Blinkit, Zepto, Instamart or
 > Amazon. In the demo store, the products, prices, stock, stores, shoppers, coupons, orders and delivery are all
 > simulated, and nothing is ordered, paid for or delivered. Only the Amazon catalogue search uses real data.
 
-![Homepage](docs/screenshots/home_desktop.png)
+[![QuickRank homepage: open the live demo](docs/screenshots/home_desktop.png)](https://quickrank-wfs3g7tokmfmh7wiwxq2kp.streamlit.app)
 
 ## Contents
 
