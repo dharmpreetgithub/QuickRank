@@ -134,7 +134,7 @@ flowchart LR
 - **Security.** scrypt-hashed client secrets with constant-time compare. HS256 JWT with the algorithm pinned.
   Per-endpoint scopes. Sandboxed demo tokens: stock edits allowed in the demo store only, never persisted,
   per-IP issuance limit, proxy-aware. CSP with no inline script, `nosniff`, no-referrer, and
-  `frame-ancestors` limited to the Hugging Face embed. Parameterised SQL. Uniform error bodies with no stack
+  `frame-ancestors` limited to the Hugging Face embed (left from the original Hugging Face target; the API is not publicly deployed). Parameterised SQL. Uniform error bodies with no stack
   traces. Non-root container.
 - **Pure-ASGI middleware** instead of Starlette's `BaseHTTPMiddleware`, to avoid a task per request on the
   hot path.

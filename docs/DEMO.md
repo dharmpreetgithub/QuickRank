@@ -46,11 +46,13 @@ and returns the next view; the cart and all totals are computed in Python. Sugge
 the catalogue's real product, brand and type names in the browser; the search itself runs on the server,
 350 ms after typing stops or on Enter. The "Hosted with Streamlit" badge of Community Cloud remains.
 
-Testing: `tests/test_shop.py` (12 tests: stock-aware results, filters, sorting, cart limits and totals,
-store switch with swap, demo order, event validation); `scripts/demo_smoke.py` (release download, app start
-and a scripted visitor session on the real release); `scripts/storefront_e2e.py` (45 checks in headless
+Testing: `tests/test_shop.py` (15 tests: stock-aware results, filters, sorting, cart limits and totals,
+store switch with swap, demo order, event validation, the no-keyword-match notice); `scripts/demo_smoke.py` (release download, app start
+and a scripted visitor session on the real release); `scripts/storefront_e2e.py` (56 checks in headless
 Chrome at 1280 px and 375 px: every control, filters, sorting, cart steppers including rapid clicks,
-store and shopper switching, checkout, recent searches, and no JavaScript errors). CI runs all three.
+store and shopper switching, checkout, recent searches, and no JavaScript errors), `scripts/commerce_e2e.py`
+(35 checks: wishlist, orders, tracking, cancel, reorder, coupons, persistence) and `scripts/discovery_e2e.py`
+(14 checks: collections, price bands, pack sizes, suggestions, the no-keyword-match notice). CI runs all of them.
 After both browser runs the local server used 431 MB RSS.
 
 **Known simulator bug (found testing the live storefront, 27 Dec 2026).** `quickrank/data/simulator.py`
